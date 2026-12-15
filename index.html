@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trace Arm</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eae8e1;color:#292d30;font:15px system-ui,sans-serif}
+canvas{display:block;width:100%;height:100dvh;cursor:crosshair;touch-action:none}
+header,footer{position:fixed;left:0;right:0;pointer-events:none;display:flex;align-items:center}
+header{top:0;justify-content:space-between;padding:28px 4vw}
+h1{font-size:24px;letter-spacing:-1.2px;margin:0}
+aside{display:flex;gap:22px;font-size:13px}
+aside span{display:flex;align-items:center;gap:8px}
+aside span:before{content:"";width:30px;border-top:3px dotted #626663}
+aside span+span:before{border-top:4px solid #134ac5}
+footer{bottom:24px;flex-direction:column;gap:11px}
+nav{display:flex;gap:3px;padding:6px;background:#fffefa;border:1px solid #fff;border-radius:18px;pointer-events:auto;box-shadow:0 5px 18px #3128151a,0 1px 3px #31281522}
+button{font:600 14px system-ui;color:inherit;border:0;border-radius:12px;background:transparent;cursor:pointer;padding:12px 17px}
+button:hover{background:#efeee9}
+button:disabled{opacity:.4;cursor:default}
+#play{background:#26292b;color:white;min-width:110px}
+#play:hover{background:#414648}
+#challenge{color:#a6390a}
+output{text-align:center;font-size:14px;font-weight:500;background:#eeece6e8;padding:4px 10px;border-radius:8px;max-width:95vw}
+output.bad{background:#fff2e5;color:#9e3100}
+small{font:12px ui-monospace,monospace;color:#565a58;text-align:center}
+@media(max-width:580px){
+header{padding:18px 5vw}h1{font-size:21px}aside{flex-direction:column;gap:3px;font-size:11px}
+button{padding:11px 8px;font-size:12px}#play{min-width:74px}footer{bottom:14px;gap:7px}
+small{font-size:10px}output{font-size:13px}}
+</style>
+<canvas aria-label="Draw a stroke or drag the orange block"></canvas>
+<header><h1>Trace Arm</h1><aside><span>Requested</span><span>Measured</span></aside></header>
+<footer>
+<output aria-live="polite"></output>
+<nav>
+<button id="play" title="Play or pause (Space)">Play</button>
+<button id="challenge" title="Place the block in the elbow path (B)">Elbow test</button>
+<button id="undo" title="Undo (Z)" disabled>Undo</button>
+<button id="reset" title="Reset example (R)">Reset</button>
+</nav>
+<small></small>
+</footer>
+<script>
+const $ = selector => document.querySelector(selector);
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const play = $('#play'), statusLine = $('output'), stats = $('small');
+const example = () => ({
+  points:Array.from({length:181},(_,i)=>[.455+.17*Math.sin(i*Math.PI/90),-.075+.125*Math.sin(i*Math.PI/45)]),
+  block:[.125,-.172]
+});
+const historyStack = [];
+let scene=example(), frames=[], index=0, running=false, drag=null, request=0;
+let scale, ox, oy, start, rewinding=false;
+const screen = ([x,y]) => [ox+x*scale,oy-y*scale];
+const world = e => [(e.clientX-ox)/scale,(oy-e.clientY)/scale];
+const endTime = () => frames.at(-1)?.[0] || 0;
+
+function resize(){
+  const w=canvas.clientWidth, h=canvas.clientHeight, d=devicePixelRatio;
+  canvas.width=w*d; canvas.height=h*d;
+  ctx.setTransform(d,0,0,d,0,0);
+  scale=Math.min(w/.90,Math.max(h-190,h*.52)/.73);
+  ox=w/2-.316*scale; oy=h/2-38+.108*scale;
+  paint();
+}
+function disc(x,y,r,fill){
+  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=fill; ctx.fill();
+}
+function gradient(x,y,r,colors){
+  const g=ctx.createLinearGradient(x-r*.45,y-r,x+r*.45,y+r);
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function shadow(amt){
+  ctx.shadowColor=amt?'#34291d55':'transparent';
+  ctx.shadowBlur=amt*scale*devicePixelRatio;
+  ctx.shadowOffsetY=amt*scale*devicePixelRatio*.78;
+}
+function joint([x,y],r){
+  r*=scale;
+  shadow(.008);
+  disc(x,y,r,gradient(x,y,r,['#fffef7','#c7c3b8','#898780']));
+  shadow(0);
+  disc(x,y,r*.84,'#16191b');
+  disc(x,y,r*.79,gradient(x,y,r,['#656866','#292d2e','#15181c']));
+  disc(x,y,r*.47,'#16191b');
+  disc(x,y,r*.43,gradient(x,y,r,['#525757','#2b2e30']));
+  disc(x,y,r*.12,'#92928b');
+}
+function link(a,b){
+  ctx.save();
+  ctx.translate(...a);
+  ctx.rotate(Math.atan2(b[1]-a[1],b[0]-a[0]));
+  const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  function shell(y,r,fill){
+    ctx.beginPath(); ctx.roundRect(-r,y-r,length+2*r,2*r,r);
+    ctx.fillStyle=fill; ctx.fill();
+  }
+  shadow(.017);
+  shell(.005*scale,.026*scale,'#99968e');
+  shadow(0);
+  shell(0,.026*scale,gradient(0,0,.023*scale,['#fffdf5','#ece9df','#b7b3aa']));
+  shell(0,.023*scale,'#faf8ef');
+  ctx.restore();
+}
+function block(){
+  const [x,y]=screen(scene.block), s=.1*scale;
+  function square(offset,fill){
+    ctx.fillStyle=fill; ctx.beginPath(); ctx.roundRect(x-s/2,y-s/2+offset,s,s,s*.09); ctx.fill();
+  }
+  shadow(.013); square(s*.07,'#ad3608'); shadow(0);
+  square(0,gradient(x,y,s*.55,['#ff8537','#ff570c','#eb4005']));
+  ctx.strokeStyle='#fff6'; ctx.lineWidth=1.5; ctx.stroke();
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)disc(x+i*s*.1,y+j*s*.1,s*.02,'#91290799');
+}
+function paint(){
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  ctx.fillStyle='#eae8e1';ctx.fillRect(0,0,w,h);
+  const step=Math.max(20,scale*.05);
+  ctx.fillStyle='#77726940';
+  for(let x=ox%step;x<w;x+=step)for(let y=oy%step;y<h;y+=step)ctx.fillRect(x,y,1.4,1.4);
+  ctx.lineCap=ctx.lineJoin='round';
+  ctx.beginPath();
+  scene.points.forEach(p=>ctx.lineTo(...screen(p)));
+  ctx.setLineDash([.1,6]);ctx.lineWidth=2.5;ctx.strokeStyle='#545855';ctx.stroke();ctx.setLineDash([]);
+  ctx.beginPath();
+  for(let i=0;i<=index && i<frames.length;i++){
+    const [,,,x,y,ink]=frames[i];
+    if(ink && frames[i-1]?.[5])ctx.lineTo(...screen([x,y]));
+    else ctx.moveTo(...screen([x,y]));
+  }
+  ctx.strokeStyle='#134ac5';ctx.lineWidth=Math.max(3,.005*scale);ctx.stroke();
+  block();
+  if(window.runData?.blockedPose && !drag){
+    const [a,b]=window.runData.blockedPose;
+    const x=.4*Math.cos(a), y=.4*Math.sin(a);
+    const joint=screen([x,y]);
+    ctx.save();
+    ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(...joint);
+    ctx.lineTo(...screen([x+.32*Math.cos(a+b),y+.32*Math.sin(a+b)]));
+    ctx.strokeStyle='#ae380e33';ctx.lineWidth=.05*scale;ctx.stroke();
+    ctx.setLineDash([5,5]);ctx.strokeStyle='#8a2609';ctx.lineWidth=2;ctx.stroke();
+    ctx.setLineDash([]);disc(...joint,.026*scale,'#ffefe0');ctx.stroke();
+    ctx.restore();
+  }
+  // Draw the request over the block where ink cannot be deposited.
+  const [bx,by]=screen(scene.block);
+  ctx.save();ctx.beginPath();ctx.rect(bx-scale*.05,by-scale*.05,.1*scale,.1*scale);ctx.clip();
+  ctx.beginPath();scene.points.forEach(p=>ctx.lineTo(...screen(p)));
+  ctx.setLineDash([5,5]);ctx.strokeStyle='white';ctx.lineWidth=3;ctx.stroke();ctx.restore();
+  const [,a,b,x,y]=frames[index]||[0,.6,-1.2,.72*Math.cos(.6),.08*Math.sin(.6)];
+  const base=screen([0,0]), elbow=screen([.4*Math.cos(a),.4*Math.sin(a)]), pen=screen([x,y]);
+  shadow(.02);disc(...base,.066*scale,'#34383a');shadow(0);
+  link(base,elbow);link(elbow,pen);
+  joint(base,.057);joint(elbow,.04);
+  disc(...pen,.021*scale,'#292d30');disc(...pen,.012*scale,'#dddcd4');
+  disc(...pen,.007*scale,frames[index]?.[5]?'#134ac5':'#535655');
+}
+function show(message,bad=false){
+  statusLine.textContent=message;statusLine.className=bad?'bad':'';
+}
+function position(t){
+  while(index>0 && frames[index][0]>t)index--;
+  while(index+1<frames.length && frames[index+1][0]<=t)index++;
+  paint();
+}
+function pause(){
+  running=false;
+  play.textContent=index===frames.length-1?'↻ Replay':'▶ Play';
+}
+window.seek=t=>{position(t);pause()};
+function tick(){
+  if(!running)return;
+  const t=(performance.now()-start)/1000;
+  position(t);
+  if(t>=endTime())pause();
+  else requestAnimationFrame(tick);
+}
+function resume(){
+  start=performance.now()-frames[index][0]*1000;
+  running=true; play.textContent='Ⅱ Pause';tick();
+}
+async function rewind(token){
+  if(!index){rewinding=false;return}
+  rewinding=true;
+  const from=frames[index][0], begin=performance.now();
+  while(index && token===request){
+    await new Promise(requestAnimationFrame);
+    if(token===request)position(from*(1-(performance.now()-begin)/650));
+  }
+  if(token===request)rewinding=false;
+}
+async function submit(){
+  const token=++request;
+  pause();play.disabled=true;stats.textContent='';window.runData=null;
+  show('Planning stroke…');
+  const back=rewind(token);
+  try{
+    const response=await fetch('/trace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(scene)});
+    const data=await response.json();
+    await back;
+    if(token!==request)return;
+    window.runData=data;
+    frames=data.frames||[];index=0;paint();
+    if(data.blockedPose)stats.textContent='Dashed outline shows the rejected pose';
+    if(!frames.length){show(data.error||'No safe route found',true);return}
+    stats.textContent='Plan '+data.planMs.toFixed(1)+' ms   ·   MuJoCo '+data.simMs.toFixed(1)+' ms   ·   Motion '+endTime().toFixed(2)+' s';
+    show(data.error||'Draw a new stroke or drag the orange block.',!!data.error);
+    play.disabled=false;resume();
+  }catch{
+    await back;
+    if(token===request)show('Could not run simulation. Check the local server and reset.',true);
+  }
+}
+function remember(){
+  historyStack.push(scene);
+  if(historyStack.length>40)historyStack.shift();
+  $('#undo').disabled=false;
+}
+function overBlock([x,y]){
+  return Math.max(Math.abs(x-scene.block[0]),Math.abs(y-scene.block[1]))<=.055;
+}
+canvas.onpointerdown=e=>{
+  if(drag||rewinding||e.button!==0)return;
+  canvas.setPointerCapture(e.pointerId);pause();request++;play.disabled=true;
+  const p=world(e);
+  drag={id:e.pointerId,block:overBlock(p),start:p,old:scene};
+  if(!drag.block)scene={...scene,points:[p]};
+  stats.textContent='';
+  show(drag.block?'Release to test clearance.':'Release to trace.');
+  paint();
+};
+canvas.onpointermove=e=>{
+  const p=world(e);
+  if(!drag){canvas.style.cursor=overBlock(p)?'grab':'crosshair';return}
+  if(e.pointerId!==drag.id)return;
+  if(drag.block){
+    scene={...scene,block:p.map((v,i)=>drag.old.block[i]+v-drag.start[i])};
+  }else{
+    const last=scene.points.at(-1);
+    if(Math.hypot(p[0]-last[0],p[1]-last[1])>.003)scene.points.push(p);
+  }
+  paint();
+};
+canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  const next=e.type==='pointercancel'?drag.old:scene;
+  scene=drag.old;drag=null;
+  if(next!==scene && next.points.length>1){remember();scene=next}
+  submit();
+};
+play.onclick=async()=>{
+  if(running){pause();return}
+  if(index===frames.length-1){
+    const token=++request;play.disabled=true;
+    await rewind(token);
+    if(token!==request)return;
+    play.disabled=false;
+  }
+  resume();
+};
+$('#challenge').onclick=()=>{if(!drag){remember();scene={...example(),block:[.23,.39]};submit()}};
+$('#reset').onclick=()=>{if(!drag){remember();scene=example();submit()}};
+$('#undo').onclick=()=>{
+  if(drag)return;
+  scene=historyStack.pop();$('#undo').disabled=!historyStack.length;submit();
+};
+onkeydown=e=>{
+  if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||drag)return;
+  const action={' ':'play',b:'challenge',r:'reset',z:'undo'}[e.key.toLowerCase()];
+  if(action){e.preventDefault();$('#'+action).click()}
+};
+onresize=resize;
+resize();submit();
+</script>
+</html>

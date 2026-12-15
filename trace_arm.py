@@ -49,15 +49,21 @@ def intersects(p, end, block, radius):
     return True
 
 
+class Blocked(ValueError):
+    def __init__(self, pose, message):
+        super().__init__(message)
+        self.pose = pose
+
+
 def check(q, block, margin=0.003):
     joint = A*cos(q[0]), A*sin(q[0])
     r = .05 + .025 + margin
     if intersects(joint, joint, block, r):
-        raise ValueError("Elbow blocked · pen path may be clear")
+        raise Blocked(q, "Elbow blocked · pen path may be clear")
     if intersects((0, 0), joint, block, r):
-        raise ValueError("Upper link blocked")
+        raise Blocked(q, "Upper link blocked")
     if intersects(joint, fk(q), block, r):
-        raise ValueError("Forearm blocked")
+        raise Blocked(q, "Forearm blocked")
 
 
 def targets(points):
@@ -114,6 +120,7 @@ def references(points, block):
 
 
 def simulate(points, block):
+    blocked = None
     begin = planned = perf_counter()
     try:
         route = list(references(points, block))
@@ -137,7 +144,9 @@ def simulate(points, block):
         error = ""
     except ValueError as exc:
         frames, error = [], str(exc)
+        if isinstance(exc, Blocked):
+            blocked = exc.pose
         if planned == begin:
             planned = perf_counter()
-    return dict(frames=frames, error=error, planMs=(planned-begin)*1000,
+    return dict(blockedPose=blocked, frames=frames, error=error, planMs=(planned-begin)*1000,
                 simMs=(perf_counter()-planned)*1000)

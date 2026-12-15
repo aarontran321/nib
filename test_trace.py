@@ -66,3 +66,14 @@ def test_measured_motion_is_not_reference_playback():
     route = list(references(STROKE, CLEAR))
     assert any(np.linalg.norm(np.subtract(frame[1:3], route[round(frame[0]/.002)-1][0])) > .01
                for frame in frames if frame[5])
+
+
+def test_demo_and_rejected_pose():
+    t = np.linspace(0, 2*np.pi, 181)
+    points = list(zip(.455 + .17*np.sin(t), -.075 + .125*np.sin(2*t)))
+    demo = simulate(points, (.125, -.172))
+    assert not demo["error"] and demo["frames"][-1][0] == pytest.approx(6.09)
+    blocked = simulate(points, (.23, .39))
+    assert "Elbow blocked" in blocked["error"] and not blocked["frames"]
+    a, b = blocked["blockedPose"]
+    assert .4*np.sin(a) > .31 and fk((a, b))[1] < .2

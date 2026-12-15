@@ -1,0 +1,46 @@
+"""Loopback-only Trace Arm demo."""
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from trace_arm import simulate
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, body, kind="application/json", status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.split("?")[0] != "/":
+            return self.send_error(404)
+        self.reply(Path(__file__).with_name("index.html").read_bytes(), "text/html")
+
+    def do_POST(self):
+        if self.path != "/trace":
+            return self.send_error(404)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 256000:
+                raise ValueError
+            request = json.loads(self.rfile.read(size))
+            points, block = request["points"], request["block"]
+            if not isinstance(points, list) or not all(
+                isinstance(p, list) and len(p) == 2 and
+                all(type(v) in (float, int) for v in p) for p in [*points, block]
+            ):
+                raise ValueError
+            result = simulate(points, block)
+        except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
+            return self.reply(b'{"error":"Invalid stroke","frames":[]}', status=400)
+        self.reply(json.dumps(result, allow_nan=False).encode())
+
+
+if __name__ == "__main__":
+    with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:
+        print("Open http://127.0.0.1:8765/", flush=True)
+        server.serve_forever()

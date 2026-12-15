@@ -226,6 +226,9 @@ export function makeMachine(scene) {
   lathe(pen, drumProfile(6.5, 24.3, 100, .6), barrel, 'z', 48);
 
   // Batch each rigid part by finish to keep draw calls and shadow passes low.
+  // Each part gets its own copy of every finish so it can be lit on its own
+  // (hover / grab) without a new shader program or draw call.
+  const touch = [], finish = new Map();
   for (const part of parts) {
     const batches = new Map();
     for (const m of [...part.children]) {
@@ -241,23 +244,179 @@ export function makeMachine(scene) {
       part.remove(m);
       geo.dispose();
     }
+    const rim = {value: new T.Color(0, 0, 0)};
+    touch.push({name: part.name, rim, level: 0});
     for (const [mat, batch] of batches) {
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(batch.positions, 3));
       g.setAttribute('normal', new T.Float32BufferAttribute(batch.normals, 3));
       g.setIndex(batch.indices);
-      const mesh = add(part, g, mat);
+      const own = mat.clone();
+      own.userData.rim = rim;
+      own.onBeforeCompile = touchShader;
+      finish.set(part.name + ':' + mat.uuid, own);
+      const mesh = add(part, g, own);
       mesh.castShadow = mesh.receiveShadow = true;
     }
   }
-  return function pose(yaw, shoulder, elbow, gap = .012, contact = false, level = -shoulder - elbow) {
+  const tip = finish.get('Stylus:' + signal.uuid);
+
+  // ---- Effort: a thin lit arc around each driven axis. It starts at the
+  // link's own direction and sweeps the way the motor is pushing; its length
+  // is |torque| / limit. Warm white at light effort, amber at half, a hot
+  // orange-red with a slow pulse once the motor is saturated.
+  // Arcs sit flush on faces that already exist, inside every capsule:
+  // the plinth top (r 82 mm), the outside of the shoulder cradle and of the
+  // upper link around the elbow.
+  function effortArc(p, r0, r1, place, pad = 3, fold = 1) {
+    const pos = [], polar = [], index = [], n = 128;
+    for (const side of place.sides) {
+      const o = pos.length / 3;
+      for (let i = 0; i <= n; i++) {
+        const a = 2 * Math.PI * i / n, c = Math.cos(a), s = Math.sin(a);
+        for (const r of [r0 - pad, r1 + pad]) {
+          pos.push(...place.at(r * c, r * s, side));
+          polar.push(r * c, r * s);
+        }
+        if (i < n) index.push(o + 2 * i, o + 2 * i + 1, o + 2 * i + 3, o + 2 * i, o + 2 * i + 3, o + 2 * i + 2);
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('polar', new T.Float32BufferAttribute(polar, 2));
+    g.setIndex(index);
+    const material = new T.ShaderMaterial({
+      uniforms: {
+        span: {value: 0}, color: {value: new T.Color()}, glow: {value: 0}, pad: {value: pad * .9}, fold: {value: 2 * Math.PI / fold},
+        band: {value: new T.Vector2((r0 + r1) / 2, (r1 - r0) / 2)},
+      },
+      vertexShader: `
+        attribute vec2 polar;
+        varying vec2 vP;
+        void main(){
+          vP = polar;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `
+        uniform float span, glow, pad, fold;
+        uniform vec3 color;
+        uniform vec2 band;
+        varying vec2 vP;
+        void main(){
+          vec2 p = vec2(vP.x, span < 0. ? -vP.y : vP.y);
+          float L = abs(span), r = length(p);
+          float a = atan(p.y, p.x);
+          // fold < 2pi repeats the arc around the axis (the yaw ring has two).
+          a = mod(a, fold);
+          p = r * vec2(cos(a), sin(a));
+          // Distance to a round-capped arc of radius band.x, half-width band.y.
+          float d0 = min(length(p - vec2(band.x, 0.)), length(p - band.x * vec2(cos(fold), sin(fold))));
+          float d1 = length(p - band.x * vec2(cos(L), sin(L)));
+          float d = (a <= L ? abs(r - band.x) : min(d0, d1)) - band.y;
+          float px = max(fwidth(r), 1e-4);
+          float body = 1. - smoothstep(-px, px, d);
+          // Brighter towards the leading end so the push direction reads.
+          float k = a <= L ? a / max(L, 1e-3) : (d1 < d0 ? 1. : 0.);
+          float core = 1. - clamp(abs(r - band.x) / band.y, 0., 1.);
+          vec3 c = color * (.55 + .45 * k * k) * (.75 + .35 * core);
+          // A short warm spill around the arc when the motor works hard.
+          float h = 1. - clamp(d / pad, 0., 1.);
+          float halo = glow * h * h * h * (1. - body);
+          gl_FragColor = vec4(c, clamp(body + .4 * halo, 0., 1.));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false, side: T.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+    });
+    const mesh = new T.Mesh(g, material);
+    mesh.visible = false;
+    mesh.renderOrder = 2;
+    mesh.raycast = () => {};
+    p.add(mesh);
+    return {mesh, uniforms: material.uniforms, load: 0, reach: .81 / fold};
+  }
+  const effort = [
+    effortArc(turret, 77.2, 81.4, {sides: [0], at: (x, y) => [x, y, 10.1]}, 1.1, 2),
+    effortArc(upper, 26.4, 29.4, {sides: [-1, 1], at: (x, z, s) => [x, s * 50.62, z]}),
+    effortArc(fore, 12.6, 15.4, {sides: [-1, 1], at: (x, z, s) => [x, s * 32.12, z]}),
+  ];
+
+  // Low-pass state lives here so pose() allocates nothing per frame.
+  const COOL = new T.Color().setRGB(1, .86, .7), AMBER = new T.Color().setRGB(1, .48, .1),
+    HOT = new T.Color().setRGB(1, .1, .03), TOUCH = new T.Color().setRGB(.3, .45, .9);
+  let last = -1;
+  const NONE = Object.freeze({});
+  const smooth = (x, target, a) => x + (target - x) * a;
+
+  // fx (optional, all fields optional; {} renders exactly as without it):
+  //   load:  [yaw, shoulder, elbow] actuator torque / torque limit in [-1, 1]
+  //   hover: 'Yaw' | 'Shoulder' | 'Elbow' | 'Chuck' | 'Stylus' | null
+  //   grab:  same set; the part being dragged
+  //   dt:    seconds since the last call, to override the wall-clock filter
+  // Effort and touch light are low-passed (~70 ms and ~120 ms).
+  function pose(yaw, shoulder, elbow, gap = .012, contact = false, level = -shoulder - elbow, fx = NONE) {
+    fx = fx || NONE;
     turret.rotation.z = yaw;
     upper.rotation.y = -shoulder;
     fore.rotation.y = -elbow;
     holder.rotation.y = -level;
     pen.position.z = gap * 1000 - 130;
-    signal.color.setHex(contact ? 0x3b6dff : 0x9fa3a7);
-    signal.emissive.setHex(contact ? 0x1d4dff : 0x000000);
-    signal.emissiveIntensity = contact ? 1.6 : 0;
+    tip.color.setHex(contact ? 0x3b6dff : 0x9fa3a7);
+    tip.emissive.setHex(contact ? 0x1d4dff : 0x000000);
+    tip.emissiveIntensity = contact ? 1.6 : 0;
+
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    const dt = fx.dt ?? (last < 0 ? 1 : Math.min(.1, Math.max(0, now - last)));
+    last = now;
+    const fast = 1 - Math.exp(-dt / .07), slow = 1 - Math.exp(-dt / .12);
+
+    const loads = fx.load;
+    for (let i = 0; i < 3; i++) {
+      const e = effort[i], target = loads ? Math.max(-1, Math.min(1, +loads[i] || 0)) : 0;
+      e.load = loads || Math.abs(e.load) > 1e-3 ? smooth(e.load, target, fast) : 0;
+      const m = Math.abs(e.load), u = e.uniforms;
+      e.mesh.visible = m > .025;
+      if (!e.mesh.visible) continue;
+      u.span.value = Math.sign(e.load) * (.08 + 2 * e.reach * Math.PI * m);
+      // Effort ramp: warm white -> amber -> saturated orange-red.
+      if (m < .55) u.color.value.copy(COOL).lerp(AMBER, Math.max(0, (m - .15) / .4));
+      else u.color.value.copy(AMBER).lerp(HOT, Math.min(1, (m - .55) / .4));
+      const sat = Math.max(0, Math.min(1, (m - .93) / .05));
+      const fade = Math.min(1, (m - .025) / .12);
+      // Brightness rises with effort but stays under the tone-map shoulder so
+      // the limit keeps its red instead of washing towards white.
+      u.color.value.multiplyScalar(fade * Math.min(.85 + .6 * m, 1.05) * (1 + .25 * sat * Math.sin(now * 2 * Math.PI * 2.4)));
+      u.glow.value = Math.max(0, (m - .45) / .55) * (1 + .5 * sat);
+    }
+
+    for (let i = 0; i < touch.length; i++) {
+      const t = touch[i], target = fx.grab === t.name ? 1 : fx.hover === t.name ? .5 : 0;
+      t.level = smooth(t.level, target, slow);
+      if (t.level < 1e-3) t.level = 0;
+      t.rim.value.copy(TOUCH).multiplyScalar(t.level);
+    }
+  }
+  pose.parts = {Yaw: turret, Shoulder: upper, Elbow: fore, Chuck: holder, Stylus: pen};
+  const named = new Map(Object.entries(pose.parts).map(([k, v]) => [v, k]));
+  pose.partOf = object => {
+    for (let o = object; o; o = o.parent) if (named.has(o)) return named.get(o);
+    return null;
   };
+  return pose;
+}
+
+// Hover / grab light: a cool fresnel rim plus a faint lift, scaled per part.
+// One shared function keeps every part on the same compiled program.
+function touchShader(shader) {
+  shader.uniforms.touchRim = this.userData.rim;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('void main() {', 'uniform vec3 touchRim;\nvoid main() {')
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        float f = 1. - saturate(dot(normal, normalize(vViewPosition)));
+        // Weighted by albedo so dark graphite only cools slightly.
+        float lift = .3 + .7 * dot(diffuseColor.rgb, vec3(.3, .59, .11));
+        totalEmissiveRadiance += touchRim * lift * (.03 + .8 * f * f * f);
+      }`);
 }

@@ -34,17 +34,20 @@ nav{margin-bottom:6px}nav button{flex:auto}
 .meta,time{font:10px ui-monospace,monospace;color:#1d1e1b8c}
 .meta{border-top:1px solid var(--line);padding:10px 4px 2px}
 #panel p{margin:4px 6px 10px;color:#1d1e1bb3}
-#play{background:var(--ink);color:#fff}
-output{position:fixed;top:max(18px,env(safe-area-inset-top));left:50%;transform:translate(-50%,-6px);max-width:calc(100vw - 40px);padding:8px 14px;border-radius:999px;pointer-events:none;opacity:0;transition:opacity .35s,transform .35s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-output.active{opacity:1;transform:translate(-50%,0)}
-output.bad{color:#a3290b}
+#physics{display:grid;gap:2px;margin:0 4px 10px}
+#physics label{display:grid;grid-template-columns:110px 1fr 52px;align-items:center;gap:8px;font-size:12px;color:#1d1e1bcc}
+#physics input{width:100%}
+#physics output{position:static;transform:none;opacity:1;padding:0;background:none;font:11px ui-monospace,monospace;text-align:right;color:#1d1e1b99;box-shadow:none}
+#toast{position:fixed;top:max(18px,env(safe-area-inset-top));left:50%;transform:translate(-50%,-6px);max-width:calc(100vw - 40px);padding:8px 14px;border-radius:999px;pointer-events:none;opacity:0;transition:opacity .35s,transform .35s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#toast.active{opacity:1;transform:translate(-50%,0)}
+#toast.bad{color:#a3290b}
 #hello{position:fixed;left:0;right:0;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 70px);text-align:center;pointer-events:none;color:#1d1e1b80;font-size:15px;letter-spacing:.01em;transition:opacity 1s}
 body.touched #hello{opacity:0}
 #exit{position:fixed;top:18px;right:18px;width:40px;height:40px;padding:0}
-body.film #panel,body.film output,body.film #dock,body.film #hello,body:not(.film) #exit,body.recording #exit{display:none}
+body.film #panel,body.film #toast,body.film #dock,body.film #hello,body:not(.film) #exit,body.recording #exit{display:none}
 </style>
 <canvas aria-label="Draw on the table. Drag the orange towers. Right drag or two fingers to orbit, scroll or pinch to zoom."></canvas>
-<p id="hello">Draw anything on the table</p>
+<p id="hello">Draw anything · grab the arm · carry a tower</p>
 <div id="dock" class="glass" role="toolbar" aria-label="Pen">
 <button class="ink" aria-label="Blue ink" aria-pressed="true" title="Blue (1)"></button>
 <button class="ink" aria-label="Graphite ink" aria-pressed="false" title="Graphite (2)"></button>
@@ -58,14 +61,20 @@ body.film #panel,body.film output,body.film #dock,body.film #hello,body:not(.fil
 <button id="tools" aria-label="More" aria-expanded="false" aria-controls="panel" title="More (C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button>
 </div>
 <section id="panel" class="glass" hidden>
-<p>Draw strokes anywhere within reach. Drag an orange tower into the arm's path and it plans a way over it. Right drag or two fingers to orbit.</p>
+<p>Live MuJoCo, 500 steps a second. Draw, grab the arm and shove it, or carry a tower into its way.</p>
+<div id="physics">
+<label><span>Speed</span><input name="speed" type="range" min=".25" max="4" step=".05" value="1" data-fmt="#×" data-dp="2"><output></output></label>
+<label><span>Motor strength</span><input name="strength" type="range" min=".1" max="1.5" step=".05" value="1" data-fmt="#×" data-dp="2"><output></output></label>
+<label><span>Stiffness</span><input name="stiffness" type="range" min=".15" max="2" step=".05" value="1" data-fmt="#×" data-dp="2"><output></output></label>
+<label><span>Payload at pen</span><input name="payload" type="range" min="0" max="2" step=".05" value="0" data-fmt="# kg" data-dp="2"><output></output></label>
+<label><span>Paper drag</span><input name="drag" type="range" min="0" max="1.2" step=".02" value=".16" data-fmt="# μ" data-dp="2"><output></output></label>
+</div>
+<nav aria-label="Time"><button id="pause">Pause</button><button id="slow" aria-pressed="false">Slow motion</button><button id="defaults">Default physics</button></nav>
 <nav aria-label="View"><button id="draw" aria-pressed="true">Draw</button><button id="orbit" aria-pressed="false">Orbit</button><button id="top">Top view</button></nav>
-<nav aria-label="Examples"><button id="detour">Two lifts</button><button id="challenge">Tight turn</button><button id="watch">Film</button></nav>
-<nav aria-label="Playback"><button id="play" disabled>Play</button><button id="reset">Start over</button></nav>
-<div class="transport"><input id="time" aria-label="Playback position" type="range" min="0" max="1" step=".001" value="0" disabled><time>0.00 s</time></div>
+<nav aria-label="Examples"><button id="detour">Two lifts</button><button id="challenge">Tight turn</button><button id="reset">Start over</button></nav>
 <div class="meta"><span id="load"></span><small></small></div>
 </section>
-<output aria-live="polite"></output>
+<output id="toast" aria-live="polite"></output>
 <button id="exit" class="glass" aria-label="Exit film">✕</button>
 <script type="module">
 import('./app.js').catch(error=>{console.error(error);location.replace('/flat')});

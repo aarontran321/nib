@@ -13,13 +13,17 @@ THREE = ROOT / "node_modules/three"
 FILES = {"/": ROOT / "index.html", "/flat": ROOT / "flat.html",
          "/three.js": THREE / "build/three.module.js",
          "/RoundedBoxGeometry.js": THREE / "examples/jsm/geometries/RoundedBoxGeometry.js",
-         **{"/"+name: ROOT / name for name in ("app.js", "film.js", "view.js", "machine.js", "studio.js")}}
+         "/mujoco.js": ROOT / "node_modules/@mujoco/mujoco/mujoco.js",
+         "/mujoco.wasm": ROOT / "node_modules/@mujoco/mujoco/mujoco.wasm",
+         **{"/"+name: ROOT / name for name in ("app.js", "film.js", "view.js", "machine.js", "studio.js",
+                                                "sim.js", "planner.js", "live.xml")}}
+TYPES = {".js": "text/javascript", ".wasm": "application/wasm", ".xml": "text/xml", ".html": "text/html"}
 
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self, body, kind="application/json", status=200):
         self.send_response(status)
-        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Type", kind if kind == "application/wasm" else kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -31,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(404)
         if path.name == "index.html" and not FILES["/three.js"].exists():
             path = FILES["/flat"]
-        self.reply(path.read_bytes(), "text/javascript" if path.suffix == ".js" else "text/html")
+        self.reply(path.read_bytes(), TYPES[path.suffix])
 
     def do_POST(self):
         if self.path not in ("/trace", "/spatial"):

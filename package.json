@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@mujoco/mujoco": "^4.1.0",
     "three": "0.170.0"
   },
   "devDependencies": {

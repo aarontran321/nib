@@ -64,74 +64,79 @@ export function makeView(canvas){
     const p=ray.ray.intersectPlane(plane,new T.Vector3());
     return p?[p.x,p.y]:null;
   }
-  function hit(e){
+  // Anything grabbable under the cursor: a tower, or a rigid part of the arm.
+  function pick(e){
     point(e);
-    const nearest=ray.intersectObjects(towers,true).find(i=>i.point.z>.001);
-    if(!nearest)return null;
-    let o=nearest.object;
-    while(o&&!towers.includes(o))o=o.parent;
-    return o?{tower:towers.indexOf(o),height:nearest.point.z}:null;
+    const parts=Object.values(pose.parts||{});
+    const hits=ray.intersectObjects([...towers,...parts],true).filter(i=>i.point.z>.001);
+    for(const h of hits){
+      let o=h.object;
+      while(o&&!towers.includes(o))o=o.parent;
+      if(o)return {kind:'tower',tower:towers.indexOf(o),height:h.point.z,point:h.point.toArray()};
+      const part=pose.partOf?.(h.object);
+      if(part)return {kind:'arm',part,point:h.point.toArray()};
+    }
+    return null;
   }
-  // Committed ink lives on its own layer so long drawings stay cheap to repaint.
+  // Ray hit with the plane through `anchor` facing the camera: where a grabbed point should go.
+  function drag(e,anchor){
+    ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},camera);
+    const n=camera.getWorldDirection(new T.Vector3());
+    const pl=new T.Plane().setFromNormalAndCoplanarPoint(n,new T.Vector3(...anchor));
+    const p=ray.ray.intersectPlane(pl,new T.Vector3());
+    return p?p.toArray():null;
+  }
+  // Ink lives on its own canvas layer: live segments are painted once, as MuJoCo
+  // reports contact, and the whole layer is repainted only for undo/clear.
   const layer=document.createElement('canvas');
   layer.width=layer.height=paper.width;
   const lctx=layer.getContext('2d');
   const k=paper.width/1.8;
+  lctx.setTransform(k,0,0,-k,layer.width/2,layer.height/2);
+  lctx.lineCap=lctx.lineJoin='round';
   function line(c,points,color,width,dash=[]){
     if(points.length<2)return;
     c.strokeStyle=color;c.lineWidth=width;c.setLineDash(dash);c.beginPath();
-    for(const p of points)c.lineTo(...p);
+    for(const p of points)c.lineTo(p[0],p[1]);
     c.stroke();
   }
-  function frameInk(c,frames,upto,color){
-    let segment=[],down=false;
-    const flush=()=>{if(down)line(c,segment,color,.0046)};
-    for(let i=0;i<=upto&&i<frames.length;i++){
-      const [,,,x,y,ink]=frames[i];
-      if(ink!==down){flush();segment=[];down=ink}
-      segment.push([x,y]);
-    }
-    flush();
-  }
+  const INK=.0046;
+  function ink(a,b,color){line(lctx,[a,b],color,INK)}
   function setSheet(strokes){
-    lctx.setTransform(1,0,0,1,0,0);lctx.clearRect(0,0,layer.width,layer.height);
-    lctx.setTransform(k,0,0,-k,layer.width/2,layer.height/2);
-    lctx.lineCap=lctx.lineJoin='round';
-    for(const s of strokes)frameInk(lctx,s.frames,Infinity,s.color);
+    lctx.save();lctx.setTransform(1,0,0,1,0,0);lctx.clearRect(0,0,layer.width,layer.height);lctx.restore();
+    for(const s of strokes)for(const seg of s.segments)line(lctx,seg,s.color,INK);
   }
-  // state: {towers, sample, gap, contact, request, pending, live, editing, shot}
+  const quat=new T.Quaternion();
+  // state: {pose, towers:[{pos,quat}], request, pending, skipped, guides, fx, shot}
   function draw(st){
-    const sample=st.sample||[0,.087277713,1.461830386,0,0,false,-1.566542842];
     orient(st.shot);
-    pose(sample[1],sample[2],sample[6],st.gap??.012,sample[5],sample[8]);
-    towers.forEach((tower,i)=>tower.position.set(...st.towers[i],0));
+    const p=st.pose;
+    if(p)pose(p.q[0],p.q[1],p.q[2],p.gap,p.load>.01,p.level,st.fx||{});
+    st.towers.forEach((t,i)=>{
+      towers[i].position.set(t.pos[0],t.pos[1],t.pos[2]-.135);
+      // The mesh origin is the tower's base centre; MuJoCo's body origin is its centre.
+      quat.set(t.quat[1],t.quat[2],t.quat[3],t.quat[0]);
+      towers[i].quaternion.copy(quat);
+      towers[i].position.set(t.pos[0],t.pos[1],t.pos[2]).add(new T.Vector3(0,0,-.135).applyQuaternion(quat));
+    });
     ctx.setTransform(1,0,0,1,0,0);
     ctx.clearRect(0,0,paper.width,paper.height);
-    if(!st.shot)ctx.drawImage(layer,0,0);
+    ctx.drawImage(layer,0,0);
     ctx.setTransform(k,0,0,-k,paper.width/2,paper.height/2);
     ctx.lineCap=ctx.lineJoin='round';
-    for(const p of st.pending||[])line(ctx,p.points,p.color+'aa',.0022,[.0001,.006]);
-    if(st.request){
-      const pts=st.shot?st.request.points.slice(0,Math.ceil(st.shot.reveal*st.request.points.length)):st.request.points;
-      line(ctx,pts,'#53544f',.0024,[.0001,.006]);
-    }
-    if(st.editing){
+    for(const q of st.pending||[])line(ctx,q.points,q.color+'99',.0022,[.0001,.006]);
+    if(st.request)line(ctx,st.request,'#53544f',.0024,[.0001,.006]);
+    for(const q of st.skipped||[])line(ctx,q,'#d74d12',.0036,[.006,.006]);
+    if(st.guides){
       // The visible guide describes radial reach only. IK still checks joint limits.
       ctx.strokeStyle='#62615b66';ctx.lineWidth=.0014;ctx.setLineDash([.005,.006]);
-      for(const radius of [.757,.18]){
-        ctx.beginPath();ctx.arc(0,0,radius,0,2*Math.PI);ctx.stroke();
-      }
-    }
-    const live=st.live;
-    if(live&&(!st.shot||st.shot.reveal===1)){
-      for(const p of live.skipped||[])line(ctx,p,'#d74d12',.0036,[.006,.006]);
-      frameInk(ctx,live.frames,live.index,live.color);
+      for(const radius of [.757,.18]){ctx.beginPath();ctx.arc(0,0,radius,0,2*Math.PI);ctx.stroke()}
     }
     map.needsUpdate=true;
     renderer.render(scene,camera);
   }
   resize();
-  return {fit,point,hit,draw,setSheet,resize,
+  return {fit,point,pick,drag,draw,ink,setSheet,resize,
     orbit(dx,dy){az=(az??autoAz())-dx*.007;tilt=Math.min(1.31,Math.max(0,tilt+dy*.006))},
     zoomBy(factor){zoom=Math.max(.46,Math.min(3,zoom*factor))},
     reset(top=false){overhead=top;az=null;tilt=top?0:1.07;zoom=1},

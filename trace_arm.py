@@ -45,18 +45,21 @@ class Discontinuity(ValueError):
     pass
 
 
-def intersects(p, end, block, radius):
-    """Clip the segment against a conservatively expanded square."""
+def intersects(p, end, block, radius, tip_radius=None):
+    """Clip the centerline against a box expanded by the tapered link radius."""
+    taper = 0 if tip_radius is None else tip_radius-radius
     lo, hi = 0., 1.
     for start, stop, center in zip(p, end, block):
-        d = stop-start
-        offset = center-start
-        if d == 0:
-            if abs(offset) > radius:
+        for sign in (-1, 1):
+            # sign * (x(t) - center) <= radius + taper*t
+            slope = sign*(stop-start)-taper
+            bound = radius-sign*(start-center)
+            if slope > 0:
+                hi = min(hi, bound/slope)
+            elif slope < 0:
+                lo = max(lo, bound/slope)
+            elif bound < 0:
                 return False
-        else:
-            left, right = (offset-radius)/d, (offset+radius)/d
-            lo, hi = max(lo, min(left, right)), min(hi, max(left, right))
             if lo > hi:
                 return False
     return True
@@ -70,12 +73,16 @@ class Blocked(ValueError):
 
 def check(q, block, margin=0.003):
     joint = A*cos(q[0]), A*sin(q[0])
-    r = .05 + .025 + margin
-    if intersects(joint, joint, block, r):
+    r = .05 + margin
+    # Protect the wider base flange and elbow housing visible in the studio.
+    dx, dy = (max(0., abs(v)-.05) for v in block)
+    if hypot(dx, dy) <= .07 + margin:
+        raise Blocked(q, "Base blocked · move the cube off the mount")
+    if intersects(joint, joint, block, r + .036):
         raise Blocked(q, "Elbow blocked · pen path may be clear")
-    if intersects((0, 0), joint, block, r):
+    if intersects((0, 0), joint, block, r + .047, r + .034):
         raise Blocked(q, "Upper link blocked")
-    if intersects(joint, fk(q), block, r):
+    if intersects(joint, fk(q), block, r + .036, r + .025):
         raise Blocked(q, "Forearm blocked")
 
 

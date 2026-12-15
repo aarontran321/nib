@@ -78,3 +78,14 @@ def test_fully_covered_stroke_cannot_claim_success():
 def test_shoulder_seam_at_full_extension():
     result = simulate([(-.72, 0)], BLOCK)
     assert "unreachable" in result["error"] and not result["frames"]
+
+
+def test_flange_blocks_even_when_the_hinge_axis_is_clear():
+    result = simulate(EIGHT, (-.11, 0))
+    assert "Base blocked" in result["error"] and not result["frames"]
+
+
+def test_taper_distinguishes_wide_motor_end_and_narrow_pen_end():
+    from trace_arm import intersects
+    assert intersects((0, 0), (.32, 0), (.02, .082), .086, .075)
+    assert not intersects((0, 0), (.32, 0), (.30, .082), .086, .075)

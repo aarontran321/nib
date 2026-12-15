@@ -82,3 +82,13 @@ drag from the top face, a freehand stroke and unreachable input. The 26
 Python tests passed. The full model is illustrative. The small surface
 penetration in MuJoCo is clamped to zero in the visual nib only. Next pass
 tightens framing, checks housing clearance and records the film.
+
+## Housing clearance
+
+The rendering review found that the 70 mm mounting flange and tapered shells
+extend past the original 25 mm physics capsules. Added a circle/square base
+guard and linearly expanded centerline clipping for each link. Using one
+maximum width everywhere lost a valid ink run in the detour regression.
+Tapered bounds restored it. The two new tests and all 26 previous tests
+pass via `.venv/bin/python -m pytest -q`. D now runs 8.932 s with two lifts.
+The dynamics still use the simpler capsule inertia and collision proxies.

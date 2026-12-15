@@ -10,6 +10,8 @@ canvas{display:block;width:100%;height:100dvh;cursor:crosshair;touch-action:none
 header,footer{position:fixed;left:0;right:0;pointer-events:none;display:flex;align-items:center}
 header{top:0;justify-content:space-between;padding:24px 3.5vw}
 h1{font-size:21px;letter-spacing:-1px;margin:0;font-weight:650}
+#load{font:11px ui-monospace,monospace;color:#555954;display:block;min-height:14px;margin-top:5px}
+#load[data-contact=true]{color:#134ac5}
 aside{display:flex;gap:18px;font-size:12px;color:#484b48}
 aside span{display:flex;align-items:center;gap:7px}
 aside span:before{content:"";width:24px;border-top:2px dotted #626663}
@@ -39,7 +41,7 @@ nav{padding:3px}button{padding:7px 11px}output{font-size:12px}}
 </style>
 <canvas aria-label="Draw a stroke or drag the orange block"></canvas>
 <header>
-  <h1>Trace Arm</h1>
+  <div><h1>Trace Arm</h1><span id="load"></span></div>
   <aside>
     <span>Requested</span><span class="ink">Measured</span>
     <span class="skip" hidden>Skipped</span><span class="lift" hidden>Pen up</span>
@@ -104,34 +106,103 @@ function gradient(x,y,r,colors){
 function shadow(amt){
   ctx.shadowColor=amt?'#34291d55':'transparent';
   ctx.shadowBlur=amt*scale*devicePixelRatio;
+  ctx.shadowOffsetX=amt*scale*devicePixelRatio*.45;
   ctx.shadowOffsetY=amt*scale*devicePixelRatio*.78;
 }
-function joint([x,y],r){
-  r*=scale;
-  shadow(.008);
-  disc(x,y,r,gradient(x,y,r,['#fffef7','#c7c3b8','#898780']));
-  shadow(0);
-  disc(x,y,r*.84,'#16191b');
-  disc(x,y,r*.79,gradient(x,y,r,['#656866','#292d2e','#15181c']));
-  disc(x,y,r*.47,'#16191b');
-  disc(x,y,r*.43,gradient(x,y,r,['#525757','#2b2e30']));
-  disc(x,y,r*.12,'#92928b');
+// Machined surfaces use light in table coordinates. Only the hardware rotates.
+function alloy(x,y){
+  const g=ctx.createConicGradient(-.2,x,y);
+  ['#999995','#f8faf7','#a9aba8','#666864','#e3e3df','#fff','#858784','#cfcfcb','#999995']
+    .forEach((color,i)=>g.addColorStop(i/8,color));
+  return g;
 }
-function link(a,b){
-  ctx.save();
-  ctx.translate(...a);
-  ctx.rotate(Math.atan2(b[1]-a[1],b[0]-a[0]));
-  const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
-  function shell(y,r,fill){
-    ctx.beginPath(); ctx.roundRect(-r,y-r,length+2*r,2*r,r);
-    ctx.fillStyle=fill; ctx.fill();
+function bolt(x,y,r,angle){
+  disc(x,y+r*.13,r*1.14,'#ffffff55');
+  disc(x,y,r*1.1,'#181b1d');
+  disc(x,y,r*.87,gradient(x,y,r,['#fafaf7','#878a88','#414441']));
+  ctx.beginPath();
+  for(let i=0;i<6;i++){
+    const t=angle+i*Math.PI/3;
+    ctx.lineTo(x+r*.46*Math.cos(t),y+r*.46*Math.sin(t));
   }
-  shadow(.017);
-  shell(.005*scale,.026*scale,'#99968e');
+  ctx.fillStyle='#1d2022';ctx.fill();
+}
+function joint([x,y],radius,angle){
+  const r=radius*scale;
+  shadow(.006);
+  disc(x,y,r,gradient(x,y,r,['#fffef7','#d3d1c7','#777873']));
   shadow(0);
-  shell(0,.026*scale,gradient(0,0,.023*scale,['#fffdf5','#ece9df','#b7b3aa']));
-  shell(0,.023*scale,'#faf8ef');
-  ctx.restore();
+  disc(x,y,r*.93,'#212325');
+  disc(x,y,r*.90,alloy(x,y));
+  disc(x,y,r*.83,'#121619');
+  disc(x,y,r*.79,gradient(x,y,r,['#555858','#303438','#181b1d']));
+  for(let i=0;i<6;i++){
+    const phi=angle+(i+.5)*Math.PI/3;
+    bolt(x+r*.644*Math.cos(phi),y+r*.644*Math.sin(phi),r*.076,phi);
+  }
+  disc(x,y,r*.495,'#666966');
+  disc(x,y,r*.472,'#101214');
+  disc(x,y,r*.428,alloy(x,y));
+  disc(x,y,r*.369,gradient(x,y,r*.4,['#111417','#383c3e']));
+  disc(x,y,r*.324,gradient(x,y,r*.33,['#4a4d4d','#1c1f23']));
+  // Shaft index is fixed to the driven link.
+  ctx.beginPath();
+  ctx.moveTo(x+r*.14*Math.cos(angle),y+r*.14*Math.sin(angle));
+  ctx.lineTo(x+r*.30*Math.cos(angle),y+r*.30*Math.sin(angle));
+  ctx.strokeStyle='#e5e6dd';ctx.lineWidth=r*.048;ctx.stroke();
+}
+function link(a,b,root,tip,elevation){
+  const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+  const ux=dx/length,uy=dy/length,nx=-uy,ny=ux;
+  root*=scale;tip*=scale;
+  const axis=Math.atan2(dy,dx);
+  function shell(inset,depth,fill){
+    const shiftX=depth*.45,shiftY=depth*.78;
+    const p=root-inset,q=tip-inset;
+    ctx.beginPath();
+    ctx.arc(a[0]+shiftX,a[1]+shiftY,p,axis+Math.PI/2,axis+1.5*Math.PI);
+    ctx.arc(b[0]+shiftX,b[1]+shiftY,q,axis-Math.PI/2,axis+Math.PI/2);
+    ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+  }
+  shadow(elevation);
+  shell(0,scale*.005,'#767671');
+  shadow(0);
+  shell(0,scale*.0025,'#aaa9a1');
+  // The two rounded shoulders swap brightness as the arm moves past the light.
+  const light=.45*nx+.78*ny;
+  const g=ctx.createLinearGradient(a[0]-nx*root,a[1]-ny*root,a[0]+nx*root,a[1]+ny*root);
+  for(const [stop,v] of [[0,157+light*61],[.09,208+light*38],[.22,238+light*14],
+                          [.44,248],[.72,242-light*10],[.91,209-light*36],[1,156-light*57]]){
+    g.addColorStop(stop,'rgb('+v+','+(v-2)+','+(v-10)+')');
+  }
+  shell(0,0,g);
+  shell(scale*.004,0,gradient(...a,length,['#fffef7','#f9f7ef','#e6e3d8']));
+  // Narrow reveal where the moulded top cover meets the casting.
+  ctx.strokeStyle='#807c6e55';ctx.lineWidth=.00085*scale;ctx.stroke();
+  for(const [p,sign,r] of [[a,1,root],[b,-1,tip]]){
+    const d=r*2.03;
+    bolt(p[0]+sign*d*ux,p[1]+sign*d*uy,.0028*scale,axis);
+  }
+}
+function carriage([x,y],sample,ink){
+  const [gap,force]=sample||[.012,0];
+  const lift=Math.max(0,Math.min(1,gap/.012));
+  const r=.023*scale;
+  shadow(.004+lift*.005);
+  disc(x,y,r,gradient(x,y,r,['#676b6b','#333638','#111416']));
+  shadow(0);
+  disc(x,y,.82*r,alloy(x,y));
+  disc(x,y,.68*r,'#171a1b');
+  // The plunger recedes into the collar at contact, exposing its blue seal.
+  disc(x,y,.57*r,ink?'#164bbc':'#676a69');
+  const cap=r*(.39+.14*lift);
+  shadow(lift*.003);
+  disc(x,y,cap,gradient(x,y,cap,['#fffef9','#b5b5af','#7c7e79']));
+  shadow(0);
+  disc(x,y,.56*cap,ink?'#164bbc':'#303334');
+  const load=$('#load');
+  load.textContent=sample&&!drag ? (ink?'Contact':'Lifted')+' · '+force.toFixed(2)+' N' : '';
+  load.dataset.contact=String(ink);
 }
 function block(){
   const [x,y]=screen(scene.block), s=.1*scale;
@@ -193,11 +264,16 @@ function paint(){
   ctx.setLineDash([5,5]);ctx.strokeStyle='white';ctx.lineWidth=3;ctx.stroke();ctx.restore();
   const [,a,b,x,y]=frames[index]||[0,.6,-1.2,.72*Math.cos(.6),.08*Math.sin(.6)];
   const base=screen([0,0]), elbow=screen([.4*Math.cos(a),.4*Math.sin(a)]), pen=screen([x,y]);
-  shadow(.02);disc(...base,.066*scale,'#34383a');shadow(0);
-  link(base,elbow);link(elbow,pen);
-  joint(base,.057);joint(elbow,.04);
-  disc(...pen,.021*scale,'#292d30');disc(...pen,.012*scale,'#dddcd4');
-  disc(...pen,.007*scale,frames[index]?.[5]?'#134ac5':'#535655');
+  shadow(.013);disc(...base,.071*scale,'#242629');shadow(0);
+  disc(...base,.069*scale,gradient(...base,.069*scale,['#5d605f','#26292a','#16181b']));
+  for(let i=0;i<4;i++){
+    const phi=(i+.5)*Math.PI/2;
+    bolt(ox+scale*.061*Math.cos(phi),oy+scale*.061*Math.sin(phi),.004*scale,phi);
+  }
+  link(base,elbow,.031,.026,.015);
+  link(elbow,pen,.028,.021,.023);
+  joint(base,.052,-a);joint(elbow,.037,-a-b);
+  carriage(pen,window.runData?.physics?.[index],!!frames[index]?.[5]);
 }
 function show(message,bad=false){
   $('.skip').hidden=!!drag || !window.runData?.skipped?.length;

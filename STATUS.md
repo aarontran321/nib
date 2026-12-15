@@ -62,3 +62,13 @@ two lifts. Median contact load was 0.876 N. Simulated durations were 6.09 s
 (clear), 8.94 s (D) and 8.616 s (B). Run `.venv/bin/python -m pytest -q`
 for 26 tests, including lift clearance, drag power and independent obstacle
 contact veto. These are chosen model parameters, without bench calibration.
+
+## Contact playback
+
+The canvas shows force, moving carriage, shaft orientation and tapered links.
+Chrome verified clear, D and B playback, drag, undo, reset, custom drawing
+and unreachable input on the local server. ffprobe confirmed the local
+captures/physical.mp4 is silent H.264, 1920 × 1080, 285 frames at 30 fps.
+Reproduce with the steps in MORNING.md. The top-down view exaggerates
+carriage motion for legibility. Next priority is comparing tracking error
+and contact stability under changes in motor limits or carriage mass.

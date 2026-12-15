@@ -1,8 +1,8 @@
-# Trace Arm · automatic detours
+# Trace Arm · physical pen contact
 
 From `/Users/aarontran/trace-arm`, run `.venv/bin/python serve.py` and open
 http://127.0.0.1:8765/. Ctrl-C stops the server. The new silent 1080p replay
-is local at `captures/detour.mp4`.
+is local at `captures/physical.mp4`.
 
 1. Watch the default figure eight, then press D. The block covers the request.
    The arm makes two pen-up transfers and resumes drawing. Blue is measured
@@ -13,15 +13,17 @@ is local at `captures/detour.mp4`.
 3. Drag the square onto the base. The planner refuses to start. Z undoes
    the change and R restores the original example.
 
-Run `.venv/bin/python -m pytest -q` for the 22 tests. Chrome checks covered
+Run `.venv/bin/python -m pytest -q` for the 26 tests. Chrome checks covered
 both presets, dragging, undo, reset, drawing and unreachable input. The
-square is a geometric constraint. Search is bounded and can miss narrow
+square is checked by the planner and by MuJoCo. The top-left readout shows
+simulated normal force. The nib settles at about 0.88 N and retracts between
+runs. No hardware measurements were used to calibrate the model. Search is bounded and can miss narrow
 paths. A failed clearance check prevents playback. The planner chooses one
 elbow branch per stroke and may skip more ink than a global optimum.
 
 ## Draft posts
 
-1. I dragged a block onto a figure eight. The simulated arm lifted the pen twice and kept drawing. Blue is the measured ink. The orange dashes show exactly what it skipped.
+1. My drawing robot used to switch ink on in software. Now a simulated pen has to press against the table. In the figure eight it settles near 0.88 N, lifts twice around the block and keeps drawing.
 
 2. The tricky case was a clear pen path with a blocked elbow. Trace Arm now tries both elbow configurations. On this example the second one drew the entire figure eight.
 

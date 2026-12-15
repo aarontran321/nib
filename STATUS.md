@@ -104,3 +104,22 @@ against the live server, including orbit, block drag, mobile endpoint error
 below 4 mm, film exit and invalid input. The resize test waits for the new
 canvas dimensions before projecting points. All 28 Python tests passed.
 Next priority is measuring freehand tracking error across stroke speeds.
+
+## Spatial mechanism
+
+The default studio is moving to an actual yaw and elevation model, separate
+from the historical /flat experiment. Added a simulated 19 cm shoulder
+pedestal, 40/36 cm links, two motorized pitch joints, a coupled wrist
+leveling constraint and a motorized pen. Two movable 27 cm towers are
+represented in both planning and MuJoCo. The route planner retracts the
+tip above the towers, checks the ascent and descent and rejects unsafe
+motion before replay. Inner targets initially failed because vertical
+retraction exceeded the shoulder range. Clamping the raised radius to
+34–55 cm restored the 25 cm regression stroke.
+
+Run `.venv/bin/python -m pytest -q`. 43 tests passed, including 15 new
+spatial tests. Independent per-step MuJoCo geomDistance checks on the
+two-lift preset found a minimum 24.36 mm gap. Wrist tilt stayed below
+0.001 rad. Detour contact starts three times, with two mid-stroke lifts
+and a final retraction. Peak sampled load 1.65 N. The planner uses a
+bounded overhead strategy and may reject other feasible trajectories.

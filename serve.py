@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from trace_arm import simulate
+import spatial
 
 
 ROOT = Path(__file__).parent
@@ -32,20 +33,23 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(path.read_bytes(), "text/javascript" if path.suffix == ".js" else "text/html")
 
     def do_POST(self):
-        if self.path != "/trace":
+        if self.path not in ("/trace", "/spatial"):
             return self.send_error(404)
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 256000:
                 raise ValueError
             request = json.loads(self.rfile.read(size))
-            points, block = request["points"], request["block"]
+            points = request["points"]
+            blocks = request["blocks"] if self.path == "/spatial" else [request["block"]]
+            if not isinstance(blocks,list) or not 1 <= len(blocks) <= 2:
+                raise ValueError
             if not isinstance(points, list) or not all(
                 isinstance(p, list) and len(p) == 2 and
-                all(type(v) in (float, int) for v in p) for p in [*points, block]
+                all(type(v) in (float, int) for v in p) for p in [*points, *blocks]
             ):
                 raise ValueError
-            result = simulate(points, block)
+            result = spatial.simulate(points, blocks) if self.path == "/spatial" else simulate(points, blocks[0])
         except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
             return self.reply(b'{"error":"Invalid stroke","frames":[]}', status=400)
         self.reply(json.dumps(result, allow_nan=False).encode())

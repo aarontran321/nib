@@ -1,0 +1,97 @@
+"""Spatial arm acceptance tests. Inspect every physics step, including lifts."""
+import mujoco
+import numpy as np
+import pytest
+
+import spatial
+
+
+T = np.linspace(0, 2*np.pi, 181)
+EIGHT = list(zip(.455 + .17*np.sin(T), -.075 + .125*np.sin(2*T)))
+CLEAR = [[-.24, -.20], [.12, .40]]
+DETOUR = [[.55, -.19], [.12, .40]]
+
+
+@pytest.mark.parametrize("xyz", [(.4, .035, .55), (.455, -.075, .13),
+                                  (.35, .3, .515), (-.26, .33, .13)])
+def test_spatial_ik_matches_mujoco_geometry(xyz):
+    q = spatial.ik(*xyz)
+    np.testing.assert_allclose(spatial.fk(q), xyz, atol=1e-10)
+    data = mujoco.MjData(spatial.MODEL)
+    data.qpos[:] = [*q, -q[1]-q[2], .012]
+    mujoco.mj_forward(spatial.MODEL, data)
+    np.testing.assert_allclose(data.body("wrist").xpos, xyz, atol=1e-10)
+    np.testing.assert_allclose(data.site("tip").xpos, np.subtract(xyz, [0, 0, .13]),
+                               atol=1e-10)
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_motor_limits_clamp_excess_commands(sign):
+    model = spatial.MODEL
+    data = mujoco.MjData(model)
+    data.ctrl[:] = sign * 1000
+    mujoco.mj_forward(model, data)
+    np.testing.assert_allclose(data.actuator_force, np.multiply(sign, [16, 24, 12, 4]))
+
+
+@pytest.mark.parametrize("blocks, transfers", [(CLEAR, 0), (DETOUR, 2)])
+def test_spatial_replay(monkeypatch, blocks, transfers):
+    forward = mujoco.mj_forward
+    model = spatial.MODEL
+    pairs = [(tower, i) for tower in spatial.TOWERS for i in range(model.ngeom)
+             if i not in spatial.TOWERS and i != spatial.PAPER]
+    gaps = []
+    tilt = []
+
+    def inspect(m, d):
+        forward(m, d)
+        # Use actual collision shapes and orientations rather than the planner's
+        # proxy segments. Catch a strike between two exported playback samples.
+        gaps.append(min(mujoco.mj_geomDistance(m, d, a, b, .2, None) for a, b in pairs))
+        tilt.append(np.linalg.norm(d.body("wrist").xmat.reshape(3, 3)[:2, 2]))
+
+    monkeypatch.setattr(mujoco, "mj_forward", inspect)
+    result = spatial.simulate(EIGHT, blocks)
+    assert not result["error"], result["error"]
+    assert result["detours"] == len(result["skipped"]) == transfers
+    frames = np.asarray(result["frames"])
+    physics = np.asarray(result["physics"])
+    assert len(gaps) >= round(frames[-1, 0]/model.opt.timestep)
+    assert min(gaps) > .002
+    assert max(tilt) < .001
+    assert np.all(np.abs(physics[:, 2:]) <= [16, 24, 12, 4])
+
+    ink = frames[:, 5].astype(bool)
+    load = physics[:, 1]
+    np.testing.assert_array_equal(ink, load > .01)
+    assert not ink[0] and not ink[-1]
+    switches = np.flatnonzero(np.diff(ink)) + 1
+    assert len(switches) == 2*(transfers+1)
+    assert .6 < np.median(load[ink]) < 1.5 and max(load) < 3
+    assert np.max(np.abs(frames[ink, 7])) < .001
+    for segment in np.split(frames, switches)[::2]:
+        assert max(segment[:, 7]) > .27 + .08
+    np.testing.assert_allclose(frames[ink][[0, -1], 3:5], [EIGHT[0], EIGHT[-1]], atol=.002)
+
+
+@pytest.mark.parametrize("points,blocks", [
+    ([(.35, .1), (.9, .2)], CLEAR),
+    ([(.35, .1), (-.35, -.1)], CLEAR),
+    ([(.4, -.01), (.4, .01)], [[.4, 0], [.12, .4]]),
+    (EIGHT, [[0, 0], [.12, .4]]),
+    (EIGHT, [[.45, .2], [.47, .2]]),
+    ([(.4, .1), (np.nan, .2)], CLEAR),
+])
+def test_rejection_with_no_partial_playback(points, blocks):
+    result = spatial.simulate(points, blocks)
+    assert result["error"] and not result["frames"] and not result["physics"]
+
+
+def test_reachable_inner_stroke_uses_a_wider_overhead_approach():
+    # Lifting vertically at 25 cm would put the shoulder beyond its stop.
+    points = [(.25, 0), (.55, 0)]
+    result = spatial.simulate(points, CLEAR)
+    assert not result["error"], result["error"]
+    ink = np.asarray([f for f in result["frames"] if f[5]])
+    np.testing.assert_allclose(ink[[0, -1], 3:5], points, atol=.002)
+    assert not result["skipped"]

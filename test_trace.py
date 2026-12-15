@@ -58,7 +58,9 @@ def test_measured_tip_follows_joints_and_settles():
 
 def test_block_between_vertices_skips_ink():
     result = simulate([(.4, -.2), (.4, .2)], (.4, 0))
-    assert "Skipped ink" in result["error"] and not result["frames"]
+    assert not result["error"] and result["detours"] == 1
+    assert len(result["skipped"]) == 1
+    np.testing.assert_allclose(result["frames"][-1][3:5], (.4, .2), atol=.001)
 
 
 def test_measured_motion_is_not_reference_playback():
@@ -68,12 +70,13 @@ def test_measured_motion_is_not_reference_playback():
                for frame in frames if frame[5])
 
 
-def test_demo_and_rejected_pose():
+def test_demo_and_alternative_elbow_route():
     t = np.linspace(0, 2*np.pi, 181)
     points = list(zip(.455 + .17*np.sin(t), -.075 + .125*np.sin(2*t)))
     demo = simulate(points, (.125, -.172))
     assert not demo["error"] and demo["frames"][-1][0] == pytest.approx(6.09)
-    blocked = simulate(points, (.23, .39))
-    assert "Elbow blocked" in blocked["error"] and not blocked["frames"]
-    a, b = blocked["blockedPose"]
-    assert .4*np.sin(a) > .31 and fk((a, b))[1] < .2
+    alternate = simulate(points, (.23, .39))
+    assert not alternate["error"] and alternate["alternate"]
+    assert not alternate["skipped"]
+    assert all(frame[2] > 0 for frame in alternate["frames"] if frame[5])
+    np.testing.assert_allclose(alternate["frames"][-1][3:5], points[-1], atol=.001)

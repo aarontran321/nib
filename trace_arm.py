@@ -5,11 +5,13 @@ from time import perf_counter
 
 import mujoco
 
+from routing import transfer
+
 MODEL = mujoco.MjModel.from_xml_path(str(Path(__file__).with_name("arm.xml")))
 DT = MODEL.opt.timestep
 HOME = (.6, -1.2)
 A, B = .4, .32
-LIMIT = int(45 / DT) - 650
+LIMIT = int(45 / DT)
 
 
 def fk(q):
@@ -17,7 +19,7 @@ def fk(q):
     return A*cos(a) + B*cos(a+b), A*sin(a) + B*sin(a+b)
 
 
-def ik(xy, previous):
+def solutions(xy):
     x, y = xy
     c = (x*x + y*y - A*A - B*B) / (2*A*B)
     if not cos(2.8)-1e-12 <= c <= 1+1e-12:
@@ -29,7 +31,17 @@ def ik(xy, previous):
         for shoulder in (a, a-tau, a+tau):
             if abs(shoulder) <= 3.14+1e-12:
                 choices.append((max(-3.14, min(3.14, shoulder)), b))
-    return min(choices, key=lambda q: dist(q, previous))
+    if not choices:
+        raise ValueError("Stroke unreachable · shoulder limit")
+    return choices
+
+
+def ik(xy, previous):
+    return min(solutions(xy), key=lambda q: dist(q, previous))
+
+
+class Discontinuity(ValueError):
+    pass
 
 
 def intersects(p, end, block, radius):
@@ -66,7 +78,7 @@ def check(q, block, margin=0.003):
         raise Blocked(q, "Forearm blocked")
 
 
-def targets(points):
+def targets(points, alternate=False):
     previous = HOME
     start = points[0]
     for i, end in enumerate(points):
@@ -82,26 +94,87 @@ def targets(points):
         for j in range(1, count+1):
             xy = start[0]+dx*j/count, start[1]+dy*j/count
             q = ik(xy, previous)
+            if not i and alternate:
+                q = max(solutions(xy), key=lambda candidate: dist(candidate, HOME))
             if i and dist(q, previous) > .25:
-                raise ValueError("Stroke unreachable · joint discontinuity")
+                raise Discontinuity("Stroke unreachable · joint discontinuity")
             yield q, bool(i)
             previous = q
         start = end
 
 
-def references(points, block):
+def plan(points, block):
     if not 1 <= len(points) <= 2000:
         raise ValueError("Draw a stroke with 1–2000 points")
     if any(len(p) != 2 or not all(isfinite(v) and abs(v) <= 10 for v in p)
            for p in [*points, block]):
         raise ValueError("Stroke unreachable · invalid coordinates")
-    if any(intersects(points[i-1] if i else p, p, block, .05)
-           for i, p in enumerate(points)):
-        raise ValueError("Skipped ink · block covers stroke")
+    check(HOME, block)
+
+    def clear(q):
+        try:
+            check(q, block, .012)
+            return True
+        except Blocked:
+            return False
+
+    candidates = []
+    failure = None
+    for alternate in (False, True):
+        poses, runs, skipped = [], [], []
+        try:
+            for q, _ in targets(points, alternate):
+                if len(poses) >= LIMIT:
+                    raise ValueError("Stroke too long · shorten the route")
+                i = len(poses)
+                poses.append(q)
+                try:
+                    check(q, block, .012)
+                except Blocked as exc:
+                    failure = failure or exc
+                else:
+                    if not runs or runs[-1][1] != i-1:
+                        runs.append([i, i])
+                    else:
+                        runs[-1][1] = i
+        except Discontinuity as exc:
+            failure = failure or exc
+            continue
+        runs = [(a,b) for a,b in runs if a < b or len(poses) == 1]
+        if not runs:
+            continue
+        cursor = 0
+        for a, b in runs:
+            if a > cursor:
+                skipped.append([fk(q) for q in poses[cursor:a+1]])
+            cursor = b
+        if cursor < len(poses)-1:
+            skipped.append([fk(q) for q in poses[cursor:]])
+        lost = sum(dist(a,b) for line in skipped for a,b in zip(line,line[1:]))
+        candidates.append((round(lost, 7), alternate, poses, runs, skipped))
+
+    for _, alternate, poses, runs, skipped in sorted(candidates):
+        try:
+            if len(runs)*650 > LIMIT:
+                raise ValueError("Stroke too long · shorten the route")
+            paths = []
+            previous = HOME
+            for a, b in runs:
+                paths.append(transfer(previous, poses[a], clear))
+                previous = poses[b]
+            count = len(paths)-1 + int(len(paths[0]) > 1)
+            return commands(poses, runs, paths, block), skipped, count, alternate
+        except ValueError as exc:
+            failure = exc
+    raise failure or ValueError("No safe route found")
+
+
+def commands(poses, runs, paths, block):
     previous = HOME
-    check(previous, block)
     elapsed = 0
-    for q, ink in targets(points):
+
+    def move(q, ink):
+        nonlocal previous, elapsed
         da, db = q[0]-previous[0], q[1]-previous[1]
         steps = max(1, ceil(max(abs(da), abs(db))/DT))
         elapsed += steps
@@ -111,19 +184,33 @@ def references(points, block):
             pose = previous[0]+da*j/steps, previous[1]+db*j/steps
             check(pose, block)
             yield pose, ink
-        if not ink:
-            for _ in range(300):
-                yield q, False
         previous = q
-    for _ in range(350):
-        yield previous, True
+
+    for (a,b), path in zip(runs, paths):
+        for waypoint in path:
+            yield from move(waypoint, False)
+        elapsed += 650
+        if elapsed > LIMIT:
+            raise ValueError("Stroke too long · shorten the route")
+        for _ in range(300):
+            yield previous, False
+        for q in poses[a+1:b+1]:
+            yield from move(q, True)
+        for _ in range(350):
+            yield previous, True
+
+
+def references(points, block):
+    return plan(points, block)[0]
 
 
 def simulate(points, block):
     blocked = None
+    skipped, detours, alternate = [], 0, False
     begin = planned = perf_counter()
     try:
-        route = list(references(points, block))
+        route, skipped, detours, alternate = plan(points, block)
+        route = list(route)
         planned = perf_counter()
         data = mujoco.MjData(MODEL)
         data.qpos[:] = HOME
@@ -144,9 +231,11 @@ def simulate(points, block):
         error = ""
     except ValueError as exc:
         frames, error = [], str(exc)
+        skipped, detours, alternate = [], 0, False
         if isinstance(exc, Blocked):
             blocked = exc.pose
         if planned == begin:
             planned = perf_counter()
-    return dict(blockedPose=blocked, frames=frames, error=error, planMs=(planned-begin)*1000,
+    return dict(skipped=skipped, detours=int(detours), alternate=alternate,
+                blockedPose=blocked, frames=frames, error=error, planMs=(planned-begin)*1000,
                 simMs=(perf_counter()-planned)*1000)

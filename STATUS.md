@@ -20,3 +20,19 @@ arm alone did not explain the elbow failure. Verified the outline in Chrome.
 The local capture samples window.seek at 30 fps from a single measured run.
 ffprobe reported one H.264 stream, 192 frames, 1920 × 1080, 6.4 seconds.
 Next priority is collision-free pen-up routing with explicit skipped sections.
+
+## Automatic routing
+
+The original 16 tests passed before editing. The old blocked-line and elbow
+expectations changed to require recovery. Run `.venv/bin/python -m pytest -q`
+for 22 passing tests. The figure eight with block (0.50, -0.17) now has two
+pen-up transfers. A regression checks that the first straight joint-space
+transfer is obstructed and A* finds intermediate waypoints. Independent checks
+sample both measured links and verify speed and repeatability. Block (0.23,
+0.39) allows all the ink using the second elbow configuration. A blocked home,
+fully covered stroke and unreachable shoulder seam all return no playback.
+
+The planner compares two continuous branches by skipped length. Pen-up A*
+uses a 0.06 rad grid and a 4,500-node budget per transfer. It can miss narrow
+routes. A failed reference or measured clearance check still stops playback.
+Next step is checking the presentation of lifted travel and skipped ink.

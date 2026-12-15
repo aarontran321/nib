@@ -1,0 +1,53 @@
+<mujoco model="Spatial plotter, live">
+  <!-- Same arm as spatial.xml; the towers are free bodies the arm can knock over. -->
+  <compiler angle="radian"/>
+  <option timestep=".002" integrator="implicitfast" iterations="60"/>
+  <default>
+    <joint damping=".3" armature=".012" axis="0 -1 0"/>
+    <geom type="capsule" size=".03" density="600"/>
+  </default>
+  <worldbody>
+    <geom name="paper" type="plane" size="1 1 .01"/>
+    <body name="turret" pos="0 0 .19">
+      <joint name="yaw" axis="0 0 1" range="-3.14 3.14"/>
+      <geom fromto="0 0 -.13 0 0 0" size=".048" mass=".75"/>
+      <body name="upper">
+        <joint name="shoulder" range="-.4 1.68"/>
+        <geom fromto="0 0 0 .4 0 0" size=".037" mass=".85"/>
+        <body name="forearm" pos=".4 0 0">
+          <joint name="elbow" range="-2.78 -.05"/>
+          <geom fromto="0 0 0 .36 0 0" mass=".56"/>
+          <body name="wrist" pos=".36 0 0">
+            <joint name="level" range="-1.6 2.1"/>
+            <geom type="cylinder" size=".022 .037" mass=".14"/>
+            <body name="pen">
+              <joint name="lift" type="slide" axis="0 0 -1" range="-.002 .022" damping=".8" armature=".001"/>
+              <geom name="barrel" fromto="0 0 -.107 0 0 .04" size=".007" mass=".055"/>
+              <geom name="nib" type="sphere" pos="0 0 -.115" size=".003" mass=".005" priority="1" condim="1" solref=".01 1" solimp=".9 .95 .001"/>
+              <site name="tip" pos="0 0 -.118" size=".001"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+    <body name="tower0" pos="-.24 -.2 .135"><freejoint name="tower0"/><geom name="tower0" type="box" size=".05 .05 .135" mass="1.2" condim="3" friction=".6 .005 .0001"/></body>
+    <body name="tower1" pos=".12 .4 .135"><freejoint name="tower1"/><geom name="tower1" type="box" size=".05 .05 .135" mass="1.2" condim="3" friction=".6 .005 .0001"/></body>
+  </worldbody>
+  <contact><exclude body1="forearm" body2="pen"/></contact>
+  <tendon>
+    <fixed name="leveling">
+      <joint joint="shoulder" coef="1"/>
+      <joint joint="elbow" coef="1"/>
+      <joint joint="level" coef="1"/>
+    </fixed>
+  </tendon>
+  <equality>
+    <tendon tendon1="leveling" solref=".005 1" solimp=".99 .999 .001"/>
+  </equality>
+  <actuator>
+    <motor joint="yaw" forcerange="-16 16"/>
+    <motor joint="shoulder" forcerange="-24 24"/>
+    <motor joint="elbow" forcerange="-12 12"/>
+    <motor joint="lift" forcerange="-4 4"/>
+  </actuator>
+</mujoco>

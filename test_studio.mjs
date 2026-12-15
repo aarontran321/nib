@@ -1,7 +1,8 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 
-// Browser regression for the drawing table. Run against a live server:
+// Browser regression for the live table: MuJoCo WASM steps in the page, so
+// these checks drive it deterministically with app.advance() and real pointers.
 //   PORT=8765 .venv/bin/python serve.py & node test_studio.mjs
 const URL=process.env.URL||'http://127.0.0.1:8765/';
 const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
@@ -10,82 +11,90 @@ try{
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(URL);
-  // Wait for the arm to be idle, skipping playback to the measured end.
-  async function idle(){
-    for(;;){
-      await page.waitForFunction(()=>window.inspect&&!inspect().busy);
-      const s=await page.evaluate(()=>{seek(1e9);return inspect()});
-      if(!s.queue&&!s.busy)return page.evaluate(()=>[runData?.error??'',runData?.detours??0,inspect()]);
-    }
-  }
+  await page.waitForFunction(()=>window.app);
+  await page.evaluate(()=>app.pause());
+  const settle=()=>page.evaluate(()=>{let t=0;while(app.inspect().job&&t<60){app.advance(.1);t+=.1}return {t,...app.inspect()}});
+  const inkError=pts=>page.evaluate(pts=>{
+    const seg=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],u=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p[0]-a[0]-u*dx,p[1]-a[1]-u*dy)};
+    const d=[];
+    for(const g of app.strokes().at(-1).segments)for(const p of g){let m=1;for(let i=1;i<pts.length;i++)m=Math.min(m,seg(p,pts[i-1],pts[i]));d.push(m)}
+    d.sort((a,b)=>a-b);return {n:d.length,p95:d[Math.floor(d.length*.95)]};
+  },pts);
   async function stroke(points,z=0){
     const s=await page.evaluate(([p,z])=>p.map(q=>screenPoint(...q,z)),[points,z]);
     await page.mouse.move(...s[0]);await page.mouse.down();
     for(const q of s.slice(1))await page.mouse.move(...q,{steps:8});
     await page.mouse.up();
   }
-  let [error,detours,state]=await idle();
-  assert.deepEqual([error,detours,state.sheet,state.live],['',0,0,true]);
-  assert.equal(await page.locator('#panel').isVisible(),false);
+  const EIGHT=Array.from({length:181},(_,i)=>[.455+.17*Math.sin(i*Math.PI/90),-.075+.125*Math.sin(i*Math.PI/45)]);
+
+  // The opening figure eight is drawn live and lands on the request.
+  let s=await settle();
+  assert.equal(s.error,'');assert.equal(s.strokes,1);
+  assert((await inkError(EIGHT)).p95<.0015);
   assert.equal(await page.getByText('Nib',{exact:true}).count(),0);
 
-  // Several strokes drawn back to back queue up and chain without jumps.
-  const before=state.last;
+  // Drawn strokes queue and are drawn from wherever the arm actually is.
   await stroke([[.30,.25],[.42,.30],[.52,.18]]);
   await stroke([[.30,-.30],[.45,-.36],[.60,-.30]]);
-  assert((await page.evaluate(()=>inspect().queue))>=1);
-  [error,,state]=await idle();
-  assert.equal(error,'');
-  assert.equal(state.sheet,2);
-  assert.ok(state.first[1]!==before[1]); // started from the previous stroke's end, not home
+  assert.equal((await page.evaluate(()=>app.inspect())).queue,1);
+  s=await settle();
+  assert.equal(s.strokes,3);assert.equal(s.error,'');
   await page.keyboard.press('z');
-  assert.equal((await page.evaluate(()=>inspect())).live,false);
-  await page.keyboard.press('z');
-  assert.equal((await page.evaluate(()=>inspect())).sheet,1);
+  assert.equal((await page.evaluate(()=>app.inspect())).strokes,2);
   await page.keyboard.press('Delete');
-  assert.equal((await page.evaluate(()=>inspect())).sheet,0);
+  assert.equal((await page.evaluate(()=>app.inspect())).strokes,0);
 
-  // Towers: blocking the base is refused; parking one on a stroke forces lifts.
-  await page.keyboard.press('d');
-  [error,detours]=await idle();
-  assert.deepEqual([error,detours],['',2]);
-  await page.keyboard.press('t');
-  await page.waitForTimeout(50);
-  assert.equal((await page.evaluate(()=>hitAt(...screenPoint(.55,-.19,.27))))?.tower,0);
-  await stroke([[.55,-.19],[.02,0]],.27);
-  [error]=await idle();
-  assert.match(error,/Base blocked/);
-  await page.keyboard.press('r');
-  await idle();
+  // Shoving the elbow mid-stroke moves the pen; the motors recover the stroke.
+  const shove=await page.evaluate(()=>{
+    app.draw([[.3,-.25],[.6,-.25]]);app.advance(2.5);
+    const a=app.sim.pose().tip;app.grab('Elbow',[.3,-.1,.6]);app.advance(.5);
+    const b=app.sim.pose().tip,sat=app.sim.pose().saturated.slice();app.grab('Elbow',null);
+    return {moved:Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),sat};
+  });
+  assert(shove.moved>.05,'a shove should move the pen');
+  assert(shove.sat.some(Boolean),'a hard shove saturates a motor');
+  s=await settle();assert.equal(s.error,'');
 
-  // Orbit with right drag, then a mobile stroke lands where it was drawn.
-  await page.mouse.move(520,420);await page.mouse.down({button:'right'});
-  await page.mouse.move(610,440,{steps:4});await page.mouse.up({button:'right'});
+  // Carrying a tower onto a running stroke makes the arm re-plan around it.
+  const carried=await page.evaluate(()=>{
+    app.draw([[.35,.25],[.62,.05]]);app.advance(1.2);
+    app.carry(0,[.5,.14]);app.advance(1.5);app.carry(0,null);app.advance(1);
+    return app.sim.towers()[0].pos;
+  });
+  assert(Math.hypot(carried[0]-.5,carried[1]-.14)<.01&&Math.abs(carried[2]-.135)<.003);
+  s=await settle();assert.equal(s.error,'');
+
+  // Pushing the arm through a tower knocks it over; the planner then treats it
+  // as a lying box and skips ink across it rather than drawing through it.
+  const fallen=await page.evaluate(()=>{
+    app.grab('Elbow',[.05,.62,.2]);app.advance(1.5);app.grab('Elbow',null);app.advance(2);
+    const t=app.sim.towers()[1];return {z:t.pos[2],up:Math.abs(t.mat[8])};
+  });
+  assert(fallen.z<.07&&fallen.up<.2,'tower should be lying down');
+
+  // Physics settings change the drawing: weak motors sag, fast drawing overshoots.
+  for(const [knobs,lo] of [[{speed:4},.004],[{strength:.12},.01]]){
+    await page.evaluate(k=>{document.querySelector('#clear').click();app.sim.reset(app.planner.HOME,[[-.24,-.2],[.12,.4]]);
+      app.sim.setKnobs({speed:1,strength:1,stiffness:1,payload:0,drag:.16,...k})},knobs);
+    await page.evaluate(p=>app.draw(p),EIGHT);await settle();
+    assert((await inkError(EIGHT)).p95>lo,JSON.stringify(knobs)+' should visibly degrade the ink');
+  }
+  await page.click('#tools');await page.click('#defaults');await page.keyboard.press('Escape');
+
+  // Mobile: a real touch-sized stroke lands where it was drawn.
   await page.setViewportSize({width:375,height:790});
-  await page.waitForFunction(()=>document.querySelector('canvas').width===375*devicePixelRatio);
+  await page.evaluate(()=>{document.querySelector('#clear').click();app.sim.reset(app.planner.HOME,[[-.24,-.2],[.12,.4]])});
   await page.keyboard.press('t');
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   await stroke([[.4,-.1],[.54,.02]]);
-  [error,,state]=await idle();
-  assert.equal(error,'');
-  const end=await page.evaluate(()=>runData.frames.filter(f=>f[5]).at(-1));
-  assert(Math.hypot(end[3]-.54,end[4]-.02)<.004);
+  s=await settle();assert.equal(s.error,'');
+  const end=await page.evaluate(()=>app.strokes().at(-1).segments.at(-1).at(-1));
+  assert(Math.hypot(end[0]-.54,end[1]-.02)<.004,JSON.stringify(end));
 
-  // Film plays a separate run and restores the drawing.
-  await page.keyboard.press('f');
-  await page.waitForSelector('body.film');
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('body:not(.film)');
-  assert.deepEqual(await page.evaluate(()=>runData.frames.filter(f=>f[5]).at(-1)),end);
-
-  // Leaving the reach is forgiven: the reachable part is drawn, the rest skipped.
-  await stroke([[.45,.02],[.78,.02]]);
-  [error,,state]=await idle();
-  assert.equal(error,'');
-  assert.ok(await page.evaluate(()=>runData.outOfReach&&runData.skipped.length>0));
-  // A stroke entirely inside the base's dead zone cannot be drawn at all.
-  await stroke([[.06,0],[-.04,.06]]);
-  [error]=await idle();
-  assert.match(error,/unreachable/);
+  // A stroke entirely inside the base's dead zone is refused with a reason.
+  await stroke([[-.13,.06],[-.12,-.07]]);
+  s=await settle();assert.match(s.error,/unreachable/);
   assert.deepEqual(errors,[]);
-  console.log('Passed queueing, chaining, undo, clear, towers, orbit, mobile drawing, film and unreachable input');
+  console.log('Passed live drawing, queueing, undo, clear, shove, tower carry, knock-over, physics knobs, mobile and unreachable input');
 }finally{await browser.close()}

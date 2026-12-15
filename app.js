@@ -21,7 +21,7 @@ let paused=false, slow=false, top=false, orbitMode=false, hint, touched=false;
 let towersAtPlan=null, lastTip=null, error='', shot=null, scripted=null;
 const pointers=new Map();
 // Sound is synthesized from the simulation: motor hum and strain, pen scratch, knocks.
-const audio=makeAudio({muted:localStorage.getItem('muted')==='1'});
+const audio=makeAudio({muted:true});
 let lastFrame=performance.now();
 function sound(){
   const now=performance.now(),p=sim.pose();
@@ -30,8 +30,6 @@ function sound(){
   lastFrame=now;
 }
 function soundButton(){$('#sound').setAttribute('aria-pressed',!audio.muted);$('#sound').title=audio.muted?'Sound off (M)':'Sound on (M)'}
-addEventListener('pointerdown',()=>audio.start(),{once:true});
-addEventListener('keydown',()=>audio.start(),{once:true});
 
 // ---------- chrome ----------
 function tools(open){$('#panel').hidden=!open;$('#tools').setAttribute('aria-expanded',open)}
@@ -220,7 +218,11 @@ function resetAll(){
 }
 function resetCamera(overhead){top=overhead;view.reset(top);$('#top').textContent=top?'Studio view':'Top view'}
 function mode(v){orbitMode=v;$('#orbit').setAttribute('aria-pressed',v);$('#draw').setAttribute('aria-pressed',!v)}
-$('#sound').onclick=()=>{audio.start();audio.setMuted(!audio.muted);localStorage.setItem('muted',audio.muted?'1':'0');soundButton()};
+$('#sound').onclick=()=>{
+  audio.setMuted(!audio.muted);
+  if(!audio.muted)audio.start();
+  soundButton();
+};
 $('#undo').onclick=undo;$('#clear').onclick=clearSheet;
 $('#orbit').onclick=()=>mode(true);$('#draw').onclick=()=>mode(false);
 $('#top').onclick=()=>resetCamera(!top);

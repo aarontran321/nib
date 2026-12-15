@@ -39,8 +39,8 @@ at 500 Hz. Nothing is pre-recorded, and you can touch everything.
   stiffness, payload and pen drag. There are also pause and slow motion. The
   controller is not told about the payload, so a heavy payload makes it sag
   honestly.
-- **Sound** is synthesized only from simulation signals: pen contact, hits,
-  tower thuds and joint speed. M mutes it.
+- **Sound** starts off on every load. Press M or click the speaker to toggle
+  quiet motor, pen and impact sounds.
 
 Keys: 1–4 pick an ink, Z undoes, Delete clears, Space pauses, S toggles slow
 motion, T toggles the top view, O switches to orbit, C opens the controls.

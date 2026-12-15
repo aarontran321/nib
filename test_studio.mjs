@@ -62,6 +62,7 @@ try{
     app.carry(0,[.5,.14]);app.advance(1.5);app.carry(0,null);app.advance(1);
     return app.sim.towers()[0].pos;
   });
+  assert.match(await page.locator('#toast').textContent(),/Re-planned.*skipped ink/);
   assert(Math.hypot(carried[0]-.5,carried[1]-.14)<.01&&Math.abs(carried[2]-.135)<.003);
   s=await settle();assert.equal(s.error,'');
 

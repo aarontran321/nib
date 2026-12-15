@@ -219,3 +219,12 @@ a few fading thuds. Measured levels: drawing −27 dBFS RMS, idle silent.
 
 `record.mjs` films the live sim deterministically: 600 frames, 1920×1080,
 the same final state across runs. The old replay `film.js` is removed.
+
+## Dec 15 · live tower regression
+
+The initial Chrome regression checked the carried tower's position but could
+pass without telling the user about missing ink. Replanning now explains the
+orange dashes when the new route skips ink. With the loopback server running,
+`node test_studio.mjs` passed including the new message assertion after moving
+a tower onto a running stroke. The dashes are visible during the job only.
+Next check the simulation clock against the encoded movie.

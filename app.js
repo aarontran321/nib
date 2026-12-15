@@ -113,7 +113,7 @@ function replan(){
     if(rest.length<2)throw Error('done');
     const result=planner.plan(rest,obstacles(),sim.measured());
     job.points=rest;job.plan=result;begin(result);
-    show(result.detours?'Re-planned · lifting over the tower':'Re-planned around the tower');
+    show(result.skipped.length?'Re-planned · orange dashes mark skipped ink':'Re-planned around the tower');
   }catch(e){
     // No safe way on: lift the pen where it is and drop the rest of the stroke.
     sim.stop();job=null;towersAtPlan=null;

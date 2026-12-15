@@ -15,8 +15,8 @@ FILES = {"/": ROOT / "index.html", "/flat": ROOT / "flat.html",
          "/RoundedBoxGeometry.js": THREE / "examples/jsm/geometries/RoundedBoxGeometry.js",
          "/mujoco.js": ROOT / "node_modules/@mujoco/mujoco/mujoco.js",
          "/mujoco.wasm": ROOT / "node_modules/@mujoco/mujoco/mujoco.wasm",
-         **{"/"+name: ROOT / name for name in ("app.js", "film.js", "view.js", "machine.js", "studio.js",
-                                                "sim.js", "planner.js", "live.xml")}}
+         **{"/"+name: ROOT / name for name in ("app.js", "view.js", "machine.js", "studio.js",
+                                                "sim.js", "planner.js", "audio.js", "live.xml")}}
 TYPES = {".js": "text/javascript", ".wasm": "application/wasm", ".xml": "text/xml", ".html": "text/html"}
 
 

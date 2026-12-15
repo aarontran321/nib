@@ -1,6 +1,7 @@
 import {makeView} from './view.js';
 import {makeSim} from './sim.js';
 import * as planner from './planner.js';
+import {makeAudio} from './audio.js';
 
 // Everything here is live: MuJoCo steps at 500 Hz in this page, the motors
 // follow planned setpoints, and the ink is wherever the simulated nib presses
@@ -17,8 +18,20 @@ sim.reset(planner.HOME,TOWERS);
 
 let ink=0, strokes=[], queue=[], job=null, sketch=null, drag=null, hover=null;
 let paused=false, slow=false, top=false, orbitMode=false, hint, touched=false;
-let towersAtPlan=null, lastTip=null, error='';
+let towersAtPlan=null, lastTip=null, error='', shot=null, scripted=null;
 const pointers=new Map();
+// Sound is synthesized from the simulation: motor hum and strain, pen scratch, knocks.
+const audio=makeAudio({muted:localStorage.getItem('muted')==='1'});
+let lastFrame=performance.now();
+function sound(){
+  const now=performance.now(),p=sim.pose();
+  audio.update({dt:(now-lastFrame)/1000,jointSpeed:sim.jointSpeed(),torque:p.torque,saturated:p.saturated,
+    penLoad:p.load,tipSpeed:p.load>.01?sim.tipSpeed():0,hits:sim.events()});
+  lastFrame=now;
+}
+function soundButton(){$('#sound').setAttribute('aria-pressed',!audio.muted);$('#sound').title=audio.muted?'Sound off (M)':'Sound on (M)'}
+addEventListener('pointerdown',()=>audio.start(),{once:true});
+addEventListener('keydown',()=>audio.start(),{once:true});
 
 // ---------- chrome ----------
 function tools(open){$('#panel').hidden=!open;$('#tools').setAttribute('aria-expanded',open)}
@@ -128,7 +141,8 @@ function frame(now){
     n=Math.min(n,40);   // a slow device runs in slow motion rather than skipping physics
     for(let i=0;i<n;i++)sim.step();
     tick();
-  }
+    sound();
+  }else sim.events();
   render();
   requestAnimationFrame(frame);
 }
@@ -147,20 +161,20 @@ function absorb(){
   }
 }
 function render(){
-  const p=sim.pose();
+  const p=sim.pose(), ref=sim.reference();
+  // Distance between where the wrist is and where the controller wants it.
+  const want=planner.fk(ref), have=planner.fk(p.q);
+  const offset=Math.hypot(want[0]-have[0],want[1]-have[1],want[2]-have[2]);
   view.draw({
     pose:p,towers:sim.towers(),
     request:sketch?.points||job?.points,
     pending:queue.map(q=>({points:q.points,color:INKS[q.color]})),
     skipped:job?.plan.skipped,guides:!!sketch,
-    fx:{load:p.torque,hover:drag?.part?null:hover,grab:drag?.part||null},
+    fx:{load:p.torque,hover:drag?.part?null:hover,grab:drag?.part||scripted||null},
+    pull:sim.pull(),shot,ghost:{q:ref,opacity:Math.min(1,Math.max(0,(offset-.005)/.035))},
   });
   $('#load').textContent=p.load>.01?('Pen · '+p.load.toFixed(2)+' N'):'Pen up';
-  const ref=sim.reference();
-  if(ref&&job){
-    const [x,y]=planner.fk(ref);
-    $('small').textContent='Off target '+(Math.hypot(p.tip[0]-x,p.tip[1]-y)*1000).toFixed(1)+' mm';
-  }else $('small').textContent='';
+  $('small').textContent=job?'Off target '+(offset*1000).toFixed(1)+' mm':'';
 }
 
 // ---------- physics knobs ----------
@@ -196,6 +210,7 @@ function resetAll(){
 }
 function resetCamera(overhead){top=overhead;view.reset(top);$('#top').textContent=top?'Studio view':'Top view'}
 function mode(v){orbitMode=v;$('#orbit').setAttribute('aria-pressed',v);$('#draw').setAttribute('aria-pressed',!v)}
+$('#sound').onclick=()=>{audio.start();audio.setMuted(!audio.muted);localStorage.setItem('muted',audio.muted?'1':'0');soundButton()};
 $('#undo').onclick=undo;$('#clear').onclick=clearSheet;
 $('#orbit').onclick=()=>mode(true);$('#draw').onclick=()=>mode(false);
 $('#top').onclick=()=>resetCamera(!top);
@@ -288,6 +303,7 @@ window.onkeydown=e=>{
   if(e.key==='Escape'){tools(false);return}
   if('1234'.includes(e.key)){setInk(+e.key-1);return}
   if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();clearSheet();return}
+  if(e.key.toLowerCase()==='m'){$('#sound').click();return}
   const id={c:'tools',' ':'pause',s:'slow',d:'detour',b:'challenge',r:'reset',z:'undo',t:'top',o:'orbit'}[e.key.toLowerCase()];
   if(id){e.preventDefault();$('#'+id).click()}
 };
@@ -305,12 +321,14 @@ window.app={sim,planner,
     tick();render();
   },
   draw:points=>addStroke(points),
+  setInk,
   strokes:()=>strokes,
-  grab:(part,target)=>{const body=sim.bodies[PARTS.indexOf(part)];sim.grab(target?{body,local:[0,0,0],target}:null)},
+  grab:(part,target,local=[0,0,0])=>{const body=sim.bodies[PARTS.indexOf(part)];scripted=target?part:null;sim.grab(target?{body,local,target}:null)},
+  shot:s=>{shot=s;document.body.classList.toggle('film',!!s);render()},
   carry:(tower,target)=>sim.carry(target?{tower,target}:null)};
 
 view.fit({blocks:TOWERS,points:eight()},[]);
-setInk(0);refresh();
+setInk(0);refresh();soundButton();
 if(new URLSearchParams(location.search).has('detour'))sim.placeTowers([[.55,-.19],[.12,.4]]);
 queue.push({points:eight(),color:0});
 next();

@@ -1,5 +1,5 @@
 import * as T from '/three.js';
-import {makeMachine} from './machine.js';
+import {makeMachine, makeGhost} from './machine.js';
 import {makeStudio} from './studio.js';
 
 export function makeView(canvas){
@@ -7,7 +7,7 @@ export function makeView(canvas){
   renderer.toneMapping=T.NeutralToneMapping;
   renderer.toneMappingExposure=1.04;
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.01,120);
-  const block=makeStudio(scene,renderer), pose=makeMachine(scene);
+  const block=makeStudio(scene,renderer), pose=makeMachine(scene), ghost=makeGhost(scene);
   const towers=[block,block.clone()];
   scene.add(towers[1]);
   const plane=new T.Plane(new T.Vector3(0,0,1),0), ray=new T.Raycaster();
@@ -107,11 +107,19 @@ export function makeView(canvas){
     for(const s of strokes)for(const seg of s.segments)line(lctx,seg,s.color,INK);
   }
   const quat=new T.Quaternion();
+  // The hand: a soft dot on the grabbed point and a thin tether to where it is being pulled.
+  const tether=new T.Line(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(new Float32Array(6),3)),
+    new T.LineBasicMaterial({color:0x2a5bd7,transparent:true,opacity:.7,depthTest:false}));
+  const knob=new T.Mesh(new T.SphereGeometry(.007,20,12),new T.MeshBasicMaterial({color:0x2a5bd7,depthTest:false}));
+  const hand=new T.Mesh(new T.RingGeometry(.011,.014,32),new T.MeshBasicMaterial({color:0x2a5bd7,transparent:true,opacity:.8,depthTest:false,side:T.DoubleSide}));
+  for(const o of [tether,knob,hand]){o.renderOrder=10;o.raycast=()=>{};o.visible=false;scene.add(o)}
   // state: {pose, towers:[{pos,quat}], request, pending, skipped, guides, fx, shot}
   function draw(st){
     orient(st.shot);
     const p=st.pose;
     if(p)pose(p.q[0],p.q[1],p.q[2],p.gap,p.load>.01,p.level,st.fx||{});
+    // The controller's target, shown only when the real arm is pulled away from it.
+    const g=st.ghost;ghost(g?.q[0]??0,g?.q[1]??0,g?.q[2]??0,p?.gap??.012,g?.opacity??0);
     st.towers.forEach((t,i)=>{
       towers[i].position.set(t.pos[0],t.pos[1],t.pos[2]-.135);
       // The mesh origin is the tower's base centre; MuJoCo's body origin is its centre.
@@ -131,6 +139,13 @@ export function makeView(canvas){
       // The visible guide describes radial reach only. IK still checks joint limits.
       ctx.strokeStyle='#62615b66';ctx.lineWidth=.0014;ctx.setLineDash([.005,.006]);
       for(const radius of [.757,.18]){ctx.beginPath();ctx.arc(0,0,radius,0,2*Math.PI);ctx.stroke()}
+    }
+    const pull=st.pull;
+    for(const o of [tether,knob,hand])o.visible=!!pull;
+    if(pull){
+      tether.geometry.attributes.position.array.set([...pull.from,...pull.to]);
+      tether.geometry.attributes.position.needsUpdate=true;
+      knob.position.set(...pull.from);hand.position.set(...pull.to);hand.lookAt(camera.position);
     }
     map.needsUpdate=true;
     renderer.render(scene,camera);

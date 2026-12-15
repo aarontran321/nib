@@ -13,6 +13,8 @@ export function makeMachine(scene) {
   const accent = physical({color:0xe2673a, roughness:.4, clearcoat:.4, clearcoatRoughness:.3});
   const seam = physical({color:0x8e8a84, roughness:.5});
   const signal = physical({color:0x9fa3a7, roughness:.3, metalness:.5});
+  const finishName = new Map([[shell, 'shell'], [graphite, 'graphite'], [plinth, 'plinth'], [barrel, 'barrel'],
+    [accent, 'accent'], [seam, 'seam'], [signal, 'signal']]);
 
   const parts = [];
   function pivot(parent, name, x = 0) {
@@ -228,8 +230,10 @@ export function makeMachine(scene) {
   // Batch each rigid part by finish to keep draw calls and shadow passes low.
   // Each part gets its own copy of every finish so it can be lit on its own
   // (hover / grab) without a new shader program or draw call.
-  const touch = [], finish = new Map();
+  const touch = [], finish = new Map(), rig = [];
   for (const part of parts) {
+    const kept = [];
+    rig.push({name: part.name, position: part.position.clone(), scale: part.scale.clone(), meshes: kept});
     const batches = new Map();
     for (const m of [...part.children]) {
       if (!m.isMesh) continue;
@@ -257,8 +261,11 @@ export function makeMachine(scene) {
       finish.set(part.name + ':' + mat.uuid, own);
       const mesh = add(part, g, own);
       mesh.castShadow = mesh.receiveShadow = true;
+      kept.push({geometry: g, finish: finishName.get(mat)});
     }
   }
+  // The ghost re-uses these exact BufferGeometry instances (no re-meshing).
+  rigCache = rig;
   const tip = finish.get('Stylus:' + signal.uuid);
 
   // ---- Effort: a thin lit arc around each driven axis. It starts at the
@@ -403,7 +410,95 @@ export function makeMachine(scene) {
     for (let o = object; o; o = o.parent) if (named.has(o)) return named.get(o);
     return null;
   };
+  pose.geometries = rig;
   return pose;
+}
+
+// Merged per-part geometries from the first makeMachine(); shared by ghosts.
+let rigCache = null;
+
+// ---- Ghost: where the controller is pulling the arm. The same kinematic
+// rig and the same geometry, drawn as a faint cool x-ray: a fresnel rim with
+// almost no fill. Its surface is pulled ~1 mm inside the real shells, so a
+// ghost that coincides with the arm is hidden by it (no z-fighting) and only
+// what has drifted out of the arm shows.
+//   const ghost = makeGhost(scene);
+//   ghost(yaw, shoulder, elbow, lift, opacity[, level]);   // opacity 0 hides it
+// lift is the stylus gap in metres (as pose's gap); level defaults to the
+// wrist holding the tool vertical. Allocates nothing per call.
+export function makeGhost(scene) {
+  if (!rigCache) makeMachine(new T.Group());
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      opacity: {value: 0},
+      tint: {value: new T.Color().setRGB(.1, .3, .92)},
+      inset: {value: -.9},
+    },
+    vertexShader: `
+      uniform float inset;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main(){
+        vec4 mv = modelViewMatrix * vec4(position + normal * inset, 1.);
+        vN = normalMatrix * normal;
+        vV = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform float opacity;
+      uniform vec3 tint;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main(){
+        float f = 1. - abs(dot(normalize(vN), normalize(vV)));
+        // A thin bright contour over a breath of fill: reads as an outline
+        // of the target pose without hiding anything behind it.
+        float rim = pow(f, 2.2);
+        float a = opacity * (.07 + .8 * rim);
+        gl_FragColor = vec4(tint * (.75 + .5 * rim), a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, toneMapped: false,
+  });
+  const root = new T.Group();
+  root.name = 'Ghost';
+  root.visible = false;
+  scene.add(root);
+  const nodes = {};
+  let parent = root;
+  // Mount never moves, so it never separates from the real one: skip its
+  // meshes. Seam rings are hairlines that only add noise at ghost opacity.
+  for (const part of rigCache) {
+    const node = new T.Group();
+    node.name = 'Ghost' + part.name;
+    node.position.copy(part.position);
+    node.scale.copy(part.scale);
+    parent.add(node);
+    nodes[part.name] = parent = node;
+    if (part.name === 'Mount') continue;
+    for (const {geometry, finish} of part.meshes) {
+      if (finish === 'seam') continue;
+      const mesh = new T.Mesh(geometry, material);
+      mesh.raycast = () => {};
+      mesh.renderOrder = 3;
+      node.add(mesh);
+    }
+  }
+  const {Yaw, Shoulder, Elbow, Chuck, Stylus} = nodes;
+  function ghost(yaw, shoulder, elbow, lift = .012, opacity = 1, level = -shoulder - elbow) {
+    const o = Math.max(0, Math.min(1, +opacity || 0));
+    root.visible = o > .002;
+    if (!root.visible) return;
+    material.uniforms.opacity.value = o;
+    Yaw.rotation.z = yaw;
+    Shoulder.rotation.y = -shoulder;
+    Elbow.rotation.y = -elbow;
+    Chuck.rotation.y = -level;
+    Stylus.position.z = lift * 1000 - 130;
+  }
+  ghost.object = root;
+  ghost.material = material;
+  return ghost;
 }
 
 // Hover / grab light: a cool fresnel rim plus a faint lift, scaled per part.

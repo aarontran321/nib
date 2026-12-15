@@ -25,6 +25,8 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}
 .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
 #queue{font:600 11px ui-monospace,monospace;color:#1d1e1b99;min-width:0;padding:0 4px}
 #queue:empty{display:none}
+#sound[aria-pressed=true]{background:none;color:inherit}
+#sound[aria-pressed=false] .wave{opacity:.15}
 #tools{width:44px;height:44px;padding:12px!important;display:grid;place-items:center}
 #tools[aria-expanded=true]{background:var(--ink);color:#fff}
 #panel{position:fixed;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 62px);left:50%;transform:translateX(-50%);width:min(360px,calc(100vw - 32px));border-radius:22px;padding:12px;max-height:calc(100dvh - 120px);overflow:auto}
@@ -57,6 +59,7 @@ body.film #panel,body.film #toast,body.film #dock,body.film #hello,body:not(.fil
 <button id="undo" aria-label="Undo stroke" title="Undo (Z)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
 <button id="clear" aria-label="Clear paper" title="Clear paper (Delete)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
 <span id="queue" aria-live="polite"></span>
+<button id="sound" aria-label="Sound" aria-pressed="true" title="Sound (M)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
 <span class="sep"></span>
 <button id="tools" aria-label="More" aria-expanded="false" aria-controls="panel" title="More (C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button>
 </div>
@@ -75,7 +78,6 @@ body.film #panel,body.film #toast,body.film #dock,body.film #hello,body:not(.fil
 <div class="meta"><span id="load"></span><small></small></div>
 </section>
 <output id="toast" aria-live="polite"></output>
-<button id="exit" class="glass" aria-label="Exit film">✕</button>
 <script type="module">
 import('./app.js').catch(error=>{console.error(error);location.replace('/flat')});
 </script>

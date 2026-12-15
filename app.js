@@ -57,8 +57,11 @@ function refresh(){
 // A tower is a 100 x 100 x 270 mm box that can stand, lean or lie down. The
 // planner gets its footprint as an oriented rectangle plus its top height.
 const HALF=[.05,.05,.135];
+// A tower thrown or carried far beyond the arm's reach (0.76 m) can't matter, so the
+// planner sees a parked stand-in at a valid table position instead of rejecting the stroke.
 function obstacles(){
-  return sim.towers().map(({pos,mat})=>{
+  return sim.towers().map(({pos,mat},i)=>{
+    if(Math.hypot(pos[0],pos[1])>1.2)return {x:1.6,y:i?1.6:-1.6,yaw:0,hx:.05,hy:.05,top:.27};
     const axes=[0,1,2].map(c=>[mat[c],mat[3+c],mat[6+c]]);
     const up=axes.reduce((a,b)=>Math.abs(b[2])>Math.abs(a[2])?b:a);
     const flat=axes.filter(a=>a!==up);
@@ -84,7 +87,7 @@ function start(item){
   let result;
   try{result=planner.plan(item.points,obstacles(),sim.measured())}
   catch(e){return e.message}
-  job={...item,plan:result,stroke:{color:INKS[item.color],segments:[]}};
+  job={...item,plan:result,stroke:{color:INKS[item.color],segments:[]}};idle=null;
   strokes.push(job.stroke);
   begin(result);
   const notes=[];
@@ -146,17 +149,24 @@ function frame(now){
   render();
   requestAnimationFrame(frame);
 }
-// Paint ink exactly where MuJoCo measured nib contact.
+// Paint ink exactly where MuJoCo measured nib contact. Contact outside a job (you
+// dragged the pen across the paper, or a weak arm sagged onto it) is real ink too:
+// it becomes its own stroke in the current colour, so undo removes just that.
+let idle=null;
 function absorb(){
   for(const [x,y,down] of sim.drain()){
-    const stroke=job?.stroke||strokes.at(-1);
-    if(down&&lastTip&&stroke){
+    if(down&&lastTip){
       if(Math.hypot(x-lastTip[0],y-lastTip[1])<.0006)continue;
+      let stroke=job?.stroke;
+      if(!stroke){
+        if(!idle||!strokes.includes(idle)){idle={color:INKS[ink],segments:[]};strokes.push(idle);refresh()}
+        stroke=idle;
+      }
       let seg=stroke.segments.at(-1);
       if(!seg||!seg.open){seg=[lastTip];seg.open=true;stroke.segments.push(seg)}
       seg.push([x,y]);
       view.ink(lastTip,[x,y],stroke.color);
-    }else if(!down){const s=stroke?.segments.at(-1);if(s)s.open=false}
+    }else if(!down)for(const s of [job?.stroke,idle]){const g=s?.segments.at(-1);if(g)g.open=false}
     lastTip=[x,y];
   }
 }
@@ -270,7 +280,8 @@ canvas.onpointermove=e=>{
   if(drag.part){const p=view.drag(e,drag.anchor);if(p)sim.grab({body:drag.body,local:drag.local,target:p});return}
   if(drag.tower){
     const p=view.point(e,drag.height);
-    if(p)sim.carry({tower:drag.index,target:[p[0]+drag.offset[0],p[1]+drag.offset[1]]});
+    const sheet=v=>Math.max(-.85,Math.min(.85,v));   // keep carried towers on the paper
+    if(p)sim.carry({tower:drag.index,target:[sheet(p[0]+drag.offset[0]),sheet(p[1]+drag.offset[1])]});
     return;
   }
   for(const event of e.getCoalescedEvents?.()||[e]){

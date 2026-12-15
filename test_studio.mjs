@@ -95,6 +95,22 @@ try{
   // A stroke entirely inside the base's dead zone is refused with a reason.
   await stroke([[-.13,.06],[-.12,-.07]]);
   s=await settle();assert.match(s.error,/unreachable/);
+
+  // A tower thrown far off the table no longer blocks drawing.
+  await page.evaluate(()=>{document.querySelector('#clear').click();app.sim.reset(app.planner.HOME,[[2.3,.4],[.12,.4]])});
+  await page.evaluate(()=>app.draw(Array.from({length:40},(_,i)=>[.35+i*.004,-.1])));
+  s=await settle();assert.equal(s.error,'');assert(s.ink>20,'far tower blocked the stroke');
+
+  // Dragging the pen across the paper by hand leaves its own, undoable ink.
+  const idle=await page.evaluate(()=>{
+    document.querySelector('#clear').click();app.sim.reset(app.planner.HOME,[[-.24,-.2],[.12,.4]]);
+    app.pause(true);
+    for(let i=0;i<40;i++){app.grab('Stylus',[.45+i*.004,0,-.05]);app.advance(.05)}
+    app.grab('Stylus',null);app.advance(1);
+    const n=app.inspect().ink;document.querySelector('#undo').click();
+    const r={n,strokes:app.strokes().length,after:app.inspect().ink};app.pause(false);return r;
+  });
+  assert(idle.n>20&&idle.after===0,JSON.stringify(idle));
   assert.deepEqual(errors,[]);
-  console.log('Passed live drawing, queueing, undo, clear, shove, tower carry, knock-over, physics knobs, mobile and unreachable input');
+  console.log('Passed live drawing, queueing, undo, clear, shove, tower carry, knock-over, physics knobs, mobile, unreachable input, far towers and hand-drawn ink');
 }finally{await browser.close()}

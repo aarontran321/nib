@@ -101,8 +101,9 @@ export function makeView(canvas){
     c.stroke();
   }
   const INK=.0046;
-  function ink(a,b,color){line(lctx,[a,b],color,INK)}
+  function ink(a,b,color){line(lctx,[a,b],color,INK);inkVersion++}
   function setSheet(strokes){
+    inkVersion++;
     lctx.save();lctx.setTransform(1,0,0,1,0,0);lctx.clearRect(0,0,layer.width,layer.height);lctx.restore();
     for(const s of strokes)for(const seg of s.segments)line(lctx,seg,s.color,INK);
   }
@@ -114,19 +115,8 @@ export function makeView(canvas){
   const hand=new T.Mesh(new T.RingGeometry(.011,.014,32),new T.MeshBasicMaterial({color:0x2a5bd7,transparent:true,opacity:.8,depthTest:false,side:T.DoubleSide}));
   for(const o of [tether,knob,hand]){o.renderOrder=10;o.raycast=()=>{};o.visible=false;scene.add(o)}
   // state: {pose, towers:[{pos,quat}], request, pending, skipped, guides, fx, shot}
-  function draw(st){
-    orient(st.shot);
-    const p=st.pose;
-    if(p)pose(p.q[0],p.q[1],p.q[2],p.gap,p.load>.01,p.level,st.fx||{});
-    // The controller's target, shown only when the real arm is pulled away from it.
-    const g=st.ghost;ghost(g?.q[0]??0,g?.q[1]??0,g?.q[2]??0,p?.gap??.012,g?.opacity??0);
-    st.towers.forEach((t,i)=>{
-      towers[i].position.set(t.pos[0],t.pos[1],t.pos[2]-.135);
-      // The mesh origin is the tower's base centre; MuJoCo's body origin is its centre.
-      quat.set(t.quat[1],t.quat[2],t.quat[3],t.quat[0]);
-      towers[i].quaternion.copy(quat);
-      towers[i].position.set(t.pos[0],t.pos[1],t.pos[2]).add(new T.Vector3(0,0,-.135).applyQuaternion(quat));
-    });
+  let inkVersion=0;
+  function paint(st){
     ctx.setTransform(1,0,0,1,0,0);
     ctx.clearRect(0,0,paper.width,paper.height);
     ctx.drawImage(layer,0,0);
@@ -140,6 +130,26 @@ export function makeView(canvas){
       ctx.strokeStyle='#62615b66';ctx.lineWidth=.0014;ctx.setLineDash([.005,.006]);
       for(const radius of [.757,.18]){ctx.beginPath();ctx.arc(0,0,radius,0,2*Math.PI);ctx.stroke()}
     }
+    map.needsUpdate=true;
+  }
+  // Repaint and re-upload the 2048² paper texture only when what is on it changes.
+  let painted='';
+  function draw(st){
+    orient(st.shot);
+    const p=st.pose;
+    if(p)pose(p.q[0],p.q[1],p.q[2],p.gap,p.load>.01,p.level,st.fx||{});
+    // The controller's target, shown only when the real arm is pulled away from it.
+    const g=st.ghost;ghost(g?.q[0]??0,g?.q[1]??0,g?.q[2]??0,p?.gap??.012,g?.opacity??0);
+    st.towers.forEach((t,i)=>{
+      towers[i].position.set(t.pos[0],t.pos[1],t.pos[2]-.135);
+      // The mesh origin is the tower's base centre; MuJoCo's body origin is its centre.
+      quat.set(t.quat[1],t.quat[2],t.quat[3],t.quat[0]);
+      towers[i].quaternion.copy(quat);
+      towers[i].position.set(t.pos[0],t.pos[1],t.pos[2]).add(new T.Vector3(0,0,-.135).applyQuaternion(quat));
+    });
+    const key=inkVersion+'|'+(st.pending||[]).map(q=>q.points.length+':'+q.points[0][0]).join(',')+'|'+(st.request?.length??-1)+'|'+
+      (st.skipped||[]).map(q=>q.length).join(',')+'|'+!!st.guides;
+    if(key!==painted){painted=key;paint(st)}
     const pull=st.pull;
     for(const o of [tether,knob,hand])o.visible=!!pull;
     if(pull){
@@ -147,7 +157,6 @@ export function makeView(canvas){
       tether.geometry.attributes.position.needsUpdate=true;
       knob.position.set(...pull.from);hand.position.set(...pull.to);hand.lookAt(camera.position);
     }
-    map.needsUpdate=true;
     renderer.render(scene,camera);
   }
   resize();

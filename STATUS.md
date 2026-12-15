@@ -50,3 +50,15 @@ H.264 stream, 1920 × 1080, 270 frames, 9 seconds. See MORNING.md for steps.
 
 Next priority is a fixed suite of obstacle placements measuring missed stroke
 length, minimum clearance and search time before changing the routing policy.
+
+## Physical pen
+
+Baseline 22 tests passed. The original tip site was 60 mm off the paper.
+Added a vertical servo, nib, table and fixed collision box. The first
+coupled sliding contact trial showed 975 contact transitions on the clear
+stroke. Using a normal contact solve and separate velocity-dependent drag
+reduced that to one touchdown. The D preset has five transitions including
+two lifts. Median contact load was 0.876 N. Simulated durations were 6.09 s
+(clear), 8.94 s (D) and 8.616 s (B). Run `.venv/bin/python -m pytest -q`
+for 26 tests, including lift clearance, drag power and independent obstacle
+contact veto. These are chosen model parameters, without bench calibration.

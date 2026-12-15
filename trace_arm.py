@@ -4,6 +4,7 @@ from pathlib import Path
 from time import perf_counter
 
 import mujoco
+import numpy as np
 
 from routing import transfer
 
@@ -186,7 +187,12 @@ def commands(poses, runs, paths, block):
             yield pose, ink
         previous = q
 
-    for (a,b), path in zip(runs, paths):
+    for run, ((a,b), path) in enumerate(zip(runs, paths)):
+        if run:
+            # Retract at rest before any lateral transfer.
+            elapsed += 100
+            for _ in range(100):
+                yield previous, False
         for waypoint in path:
             yield from move(waypoint, False)
         elapsed += 650
@@ -204,6 +210,41 @@ def references(points, block):
     return plan(points, block)[0]
 
 
+PAPER = MODEL.geom("paper").id
+NIB = MODEL.geom("nib").id
+OBSTACLE = MODEL.geom("obstacle").id
+
+
+def contact_load(data, wrench):
+    load = 0.
+    for i, contact in enumerate(data.contact):
+        pair = {contact.geom1, contact.geom2}
+        if OBSTACLE in pair:
+            raise ValueError("Obstacle contact · playback stopped")
+        if pair == {PAPER, NIB}:
+            mujoco.mj_contactForce(MODEL, data, i, wrench)
+            load += wrench[0]
+    return load
+
+
+def pen_targets(route):
+    # Ramp 12 mm of travel plus 2 mm of spring preload during stationary holds.
+    down = np.array([ink for _, ink in route], dtype=float)
+    for start in np.flatnonzero(np.diff(down) > 0) + 1:
+        down[start-100:start] = 1
+    return .014 * np.convolve(down, np.ones(50)/50, mode="full")[:len(route)]
+
+
+def nib_drag(data, load, jacobian):
+    """Regularized sliding friction, capped at 0.16 times normal load."""
+    data.qfrc_applied[:] = 0
+    if load > 0:
+        mujoco.mj_jacSite(MODEL, data, jacobian, None, MODEL.site("tip").id)
+        velocity = jacobian[:2] @ data.qvel
+        force = -.16 * load * velocity / hypot(*velocity, .01)
+        data.qfrc_applied[:] = jacobian[:2].T @ force
+
+
 def simulate(points, block):
     blocked = None
     skipped, detours, alternate = [], 0, False
@@ -211,31 +252,42 @@ def simulate(points, block):
     try:
         route, skipped, detours, alternate = plan(points, block)
         route = list(route)
+        lift = pen_targets(route)
         planned = perf_counter()
         data = mujoco.MjData(MODEL)
-        data.qpos[:] = HOME
+        data.mocap_pos[0, :2] = block
+        data.qpos[:2] = HOME
         mujoco.mj_forward(MODEL, data)
         tip = data.site("tip").xpos
         frames = [[0., *HOME, *tip[:2], False]]
+        physics = [[tip[2], 0., 0., 0.]]
+        wrench = np.zeros(6)
         last = HOME
-        for i, (q, ink) in enumerate(route, 1):
-            data.ctrl[:] = q
+        load = 0.
+        jacobian = np.empty((3, MODEL.nv))
+        for i, (q, _) in enumerate(route, 1):
+            data.ctrl[:2] = q
+            data.ctrl[2] = lift[i-1]
+            nib_drag(data, load, jacobian)
             mujoco.mj_step(MODEL, data)
-            a, b = data.qpos
+            mujoco.mj_forward(MODEL, data)
+            load = contact_load(data, wrench)
+            touching = bool(load > .01)
+            a, b = data.qpos[:2]
             # Bound link displacement during this step by the travelled arcs.
             check((a, b), block, .72*abs(a-last[0]) + B*abs(b-last[1]))
             last = a, b
-            if i % 5 == 0 or i == len(route) or ink != frames[-1][-1]:
-                mujoco.mj_fwdPosition(MODEL, data)
-                frames.append([data.time, a, b, *tip[:2], ink])
+            if i % 5 == 0 or i == len(route) or touching != frames[-1][-1]:
+                frames.append([data.time, a, b, *tip[:2], touching])
+                physics.append([tip[2], load, *data.actuator_force[:2]])
         error = ""
     except ValueError as exc:
-        frames, error = [], str(exc)
+        frames, physics, error = [], [], str(exc)
         skipped, detours, alternate = [], 0, False
         if isinstance(exc, Blocked):
             blocked = exc.pose
         if planned == begin:
             planned = perf_counter()
-    return dict(skipped=skipped, detours=int(detours), alternate=alternate,
+    return dict(physics=physics, skipped=skipped, detours=int(detours), alternate=alternate,
                 blockedPose=blocked, frames=frames, error=error, planMs=(planned-begin)*1000,
                 simMs=(perf_counter()-planned)*1000)

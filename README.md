@@ -15,7 +15,7 @@ This is motion planning and feedback control. No learned policy or physical hard
 
 ## Run the motor test
 
-With Python 3.13, run `python3 -m venv .venv`, then `.venv/bin/pip install -r requirements.txt` and `.venv/bin/python -m pytest -q`. The test sends two joint targets and checks the measured tip after two simulated seconds against the analytical endpoint (1 mm tolerance per axis).
+With Python 3.13, run `python3 -m venv .venv`, then `.venv/bin/pip install -r requirements.txt` and `.venv/bin/python -m pytest -q`. The test sends two joint targets and checks the measured tip after two simulated seconds against the analytical endpoint with the nib raised (1 mm tolerance per axis).
 
 ## Draw and replay
 
@@ -46,5 +46,24 @@ other elbow configuration with no omitted ink. Drag the block over the base
 to test an invalid start.
 
 The search uses a 0.06 rad grid and a 4,500-node budget per transfer. It may
-miss narrow passages. It uses one branch per stroke, geometric collision
-checks and a logical pen switch. There is no physical contact or Z-axis model.
+miss narrow passages. It uses one branch per stroke. The planner checks geometry before
+simulation. A separate MuJoCo obstacle contact check can veto the result.
+
+## What drives the ink
+
+Two horizontal hinges drive 40 cm and 32 cm links. The position servos
+use proportional and velocity feedback (120 N·m/rad and 8 N·m·s/rad)
+with ±6 N·m output limits. MuJoCo integrates the moving masses and inertia,
+joint damping and contacts every 2 ms. The 1 rad/s bound applies to commands.
+
+A 70 g counterbalanced carriage starts 12 mm above the plane. The lift servo
+ramps to a 14 mm target with 450 N/m stiffness and a 3 N limit. The extra
+2 mm loads the paper. A 3 mm radius spherical nib contacts a compliant plane.
+The normal force comes from MuJoCo. A separate smooth sliding drag opposes
+tip velocity, capped at 0.16 times the previous step's normal load. This
+approximation avoids the contact chatter observed with coupled friction.
+
+Ink requires more than 0.01 N normal force. The API pairs each frame with
+[gap in m, load in N, shoulder torque in N·m, elbow torque in N·m] in
+`physics`. Negative gap indicates soft contact penetration. All values are
+simulated. The physical parameters are illustrative and uncalibrated.

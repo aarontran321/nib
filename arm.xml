@@ -7,18 +7,32 @@
     <position kp="120" kv="8" forcerange="-6 6"/>
   </default>
   <worldbody>
+    <geom name="paper" type="plane" size="1 1 .01" friction=".16 .001 .0001"/>
+    <body name="block" mocap="true" pos="1 1 .05">
+      <geom name="obstacle" type="box" size=".05 .05 .05"/>
+    </body>
     <body name="upper" pos="0 0 .06">
       <joint name="shoulder" range="-3.14 3.14"/>
       <geom fromto="0 0 0 .4 0 0"/>
       <body name="forearm" pos=".4 0 0">
         <joint name="elbow" range="-2.8 2.8"/>
         <geom fromto="0 0 0 .32 0 0"/>
-        <site name="tip" pos=".32 0 0" size=".009"/>
+        <!-- A counterbalanced linear carriage. Positive travel lowers the nib. -->
+        <body name="carriage" pos=".32 0 0" gravcomp="1">
+          <joint name="lift" type="slide" axis="0 0 -1" range="-.002 .016"
+                 damping="1" armature=".001"/>
+          <geom name="barrel" fromto="0 0 -.039 0 0 .032" size=".007"
+                mass=".065" contype="0" conaffinity="0"/>
+          <geom name="nib" priority="1" condim="1" type="sphere" pos="0 0 -.045" size=".003"
+                mass=".005" friction=".16 .001 .0001" solref=".01 1" solimp=".9 .95 .001"/>
+          <site name="tip" pos="0 0 -.048" size=".001"/>
+        </body>
       </body>
     </body>
   </worldbody>
   <actuator>
     <position joint="shoulder"/>
     <position joint="elbow"/>
+    <position joint="lift" kp="450" kv="10" forcerange="-3 3"/>
   </actuator>
 </mujoco>

@@ -133,9 +133,6 @@ def plan(points, blocks):
             if smooth:
                 t = t*t*(3-2*t)
             p = tuple(a+(b-a)*t for a,b in zip(prev,q))
-            if i==n or i%4==0:
-                if not clear(p,blocks,.006):
-                    raise ValueError("Transfer blocked · move a tower")
             route.append((*p,.015 if down else 0.))
         prev = q
 
@@ -157,10 +154,16 @@ def plan(points, blocks):
         skipped.append([p for p,_ in samples[cursor:]])
     move(prev,False,110)
     move(overhead(samples[cursor][0]),smooth=True)
-    # Smooth command corners and the lift transition. Padding preserves endpoints.
-    arr = np.asarray(route)
-    arr = np.stack([np.convolve(np.pad(col,24,mode='edge'),np.ones(49)/49,'valid')
-                    for col in arr.T],axis=1)
+    # Include the actual home sample. Odd reflection keeps the centered
+    # filter anchored there instead of kicking the velocity feedforward.
+    raw = np.asarray([(*HOME, 0.), *route])
+    kernel = np.ones(49)/49
+    arr = np.stack([np.convolve(np.pad(col, 24, mode="reflect", reflect_type="odd"),
+                                kernel, "valid")[1:] for col in raw.T], axis=1)
+    # Validate the actual filtered setpoints at 500 Hz, including corners.
+    for q in arr[:, :3]:
+        if not clear(q, blocks, .006):
+            raise ValueError("Transfer blocked · move a tower")
     return arr,skipped,len(runs)-1
 
 

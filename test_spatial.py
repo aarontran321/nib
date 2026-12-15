@@ -45,6 +45,8 @@ def test_spatial_replay(monkeypatch, blocks, transfers):
 
     def inspect(m, d):
         forward(m, d)
+        # Check all 500 Hz steps, including the first one before frame export.
+        assert np.all(np.abs(d.actuator_force) < m.actuator_forcerange[:, 1])
         # Use actual collision shapes and orientations rather than the planner's
         # proxy segments. Catch a strike between two exported playback samples.
         gaps.append(min(mujoco.mj_geomDistance(m, d, a, b, .2, None) for a, b in pairs))
@@ -95,3 +97,18 @@ def test_reachable_inner_stroke_uses_a_wider_overhead_approach():
     ink = np.asarray([f for f in result["frames"] if f[5]])
     np.testing.assert_allclose(ink[[0, -1], 3:5], points, atol=.002)
     assert not result["skipped"]
+
+
+def test_filtered_commands_are_checked_before_simulation(monkeypatch):
+    # Inject one colliding pose into the filter output between normal samples.
+    original = np.convolve
+    collision = iter((*spatial.ik(*DETOUR[0]), 0.))
+
+    def corrupted_filter(*args, **kwargs):
+        samples = original(*args, **kwargs)
+        samples[37] = next(collision)
+        return samples
+
+    monkeypatch.setattr(np, "convolve", corrupted_filter)
+    with pytest.raises(ValueError, match="Transfer blocked"):
+        spatial.plan(EIGHT, DETOUR)

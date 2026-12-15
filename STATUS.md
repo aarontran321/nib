@@ -123,3 +123,27 @@ two-lift preset found a minimum 24.36 mm gap. Wrist tilt stayed below
 0.001 rad. Detour contact starts three times, with two mid-stroke lifts
 and a final retraction. Peak sampled load 1.65 N. The planner uses a
 bounded overhead strategy and may reject other feasible trajectories.
+
+## Freestanding studio and film
+
+Both orange towers can be dragged. Selection uses the grabbed face's height,
+which matters under perspective. Controls and force readings live behind the
+bottom-right icon. The camera orbits a finite tabletop with a visible base,
+working pitch joints and a measured wrist angle. The 16 s film opens wide
+on the bench before moving to the tip. No front branding. ffprobe verified
+480 H.264 frames, 1920 × 1080, 30 fps and no audio in captures/nib-spatial.mp4.
+
+A browser regression caught the top of the second tower outside the overhead
+viewport. Narrowed the overhead field of view, then verified both tower drags,
+a blocked base, undo, custom mobile drawing and film restoration using
+`node test_studio.mjs`. Use `.venv/bin/python -m pytest -q` for 43 tests.
+Across eight placements seven ran and one was fully obstructed. The D run's
+95th percentile nearest-segment error was 0.632 mm for sampled ink. Skipped
+parts are excluded. Next priority is testing difficult starts and endpoints
+that require a different ascent strategy. No dependency bug was established.
+
+The final shot review found depth flicker where the floor and contact shadow
+overlapped at distance. Increasing depth precision and separating those
+surfaces fixed it in the opening frame. Kept PCF shadow filtering after
+checking the installed Three.js shader, which scales the PCF offsets by the
+shadow radius. The observed artifacts were in the project scene.

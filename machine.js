@@ -26,9 +26,11 @@ export function makeMachine(scene) {
   }
   const base = pivot(scene, 'Mount');
   base.scale.setScalar(.001);
-  const upper = pivot(base, 'Shoulder');
+  const turret = pivot(base, 'Yaw');
+  const upper = pivot(turret, 'Shoulder');
+  upper.position.z = 190;
   const fore = pivot(upper, 'Elbow', 400);
-  const holder = pivot(fore, 'Chuck', 320);
+  const holder = pivot(fore, 'Chuck', 360);
   const pen = pivot(holder, 'Stylus');
 
   function add(p, geometry, material, x = 0, y = 0, z = 0, angle = 0) {
@@ -93,26 +95,37 @@ export function makeMachine(scene) {
     geometry.computeVertexNormals();
     add(p,geometry,mat);
   }
-  function arm(p,length,root,tip,z) {
-    shell(p,length,root,tip,[[7,z],[3,z+1],[1.4,z+3],[1,z+6],[1,z+8]],ceramicEdge);
-    shell(p,length,root,tip,[[1.8,z+7.9],[1.8,z+9.5]],graphite);
-    shell(p,length,root,tip,[[2,z+9.4],[.6,z+10],[0,z+11.5],[0,z+20],
-      [.5,z+24],[2,z+27],[5,z+29.5],[9,z+30.8],[14,z+31]],porcelain);
-    for(const [x,r] of [[root*1.45,root],[length-tip*1.58,tip]]) {
-      for(const sign of [-1,1])screw(p,x,sign*r*.36,z+31,1.55);
+  // Machine both faces from the same side profile. Its local +Z points out
+  // along the axle, +X along the link. Bake each piece into its rigid parent.
+  function cheek(part, side, x, z, build, angle = 0) {
+    const face=new T.Group();
+    build(face);
+    face.rotation.x=-side*Math.PI/2;
+    face.rotateZ(-side*angle);
+    face.position.set(x,0,z);
+    face.updateMatrix();
+    for(const mesh of [...face.children]) {
+      mesh.applyMatrix4(face.matrix);
+      part.add(mesh);
     }
   }
+  function casting(p,length,root,tip,lo,hi,mat) {
+    const d=Math.min(6, (hi-lo)*.42);
+    shell(p,length,root,tip,[[d,lo],[d*.3,lo+d*.3],[0,lo+d],[0,hi-d],
+      [d*.12,hi-d*.5],[d*.4,hi-d*.16],[d,hi],[d+2,hi]],mat);
+  }
 
-  // Stationary foot, isolation pad, machined shoulder race.
-  drum(base,0,0,68,0,5,rubber,1.6);
-  drum(base,0,0,70,4,12,graphite,2);
-  ring(base,0,61.5,12,6,3,Math.PI/6);
-  turned(base,0,0,[[0,11],[54,11],[54,14],[53,16],[49,20],[48,24],[0,24]],porcelain);
-  drum(base,0,0,47,23,27,steel,.7);
-  drum(base,0,0,46,27,33,rubber,.7);
-  drum(base,0,0,46.4,29,30.6,ember,.4);
-  arm(upper,400,47,34,32);
-  arm(fore,320,36,21,71);
+  // The yaw turntable sits on a weighted flange, isolated from the worktop.
+  drum(base,0,0,87,0,5,rubber,2);
+  drum(base,0,0,90,4,16,graphite,3);
+  ring(base,0,80,16,8,3.2,Math.PI/8);
+  turned(base,0,0,[[0,15],[71,15],[71,20],[69,23],[67,27],[67,31],[0,31]],ceramicEdge);
+  drum(base,0,0,66,30,34,steel,1);
+  drum(base,0,0,64,34,40,rubber,.8);
+  drum(turret,0,0,64.5,36.2,38.5,ember,.5);
+  drum(turret,0,0,69,40,63,porcelain,5);
+  drum(turret,0,0,61,62,66,graphite,2);
+  bar(turret,0,-69,50,3,1,9,graphite);
 
   function drive(p,x,z,r) {
     drum(p,x,0,r,z-.6,z+2.2,rubber,.8);
@@ -126,34 +139,71 @@ export function makeMachine(scene) {
     // The index on the moving cap is keyed to the shaft, not the light.
     bar(p,x+r*.765,0,z+9.05,r*.115,2.5,.3,ember);
   }
-  drive(upper,0,63,42);
-  drum(upper,400,0,32,62,66,graphite,1);
-  drum(upper,400,0,31,66,68,bright,.7);
-  drum(upper,400,0,29,68,72,rubber,.8);
-  drive(fore,0,102,31.5);
-
-  // Small asymmetric maker's mark and recessed cooling slots.
-  for(let i=0;i<3;i++)bar(upper,91+i*6,0,63.15,3,14, .42,ember,-.42);
-  for(let i=0;i<6;i++) {
-    const x=304+i*5;
-    bar(upper,x,0,63.06,1.6,18-i*1.7,.2,gunmetal,-.18);
+  // A split yoke supports each pitch axis. The next arm occupies the
+  // open space between its cheeks, including at folded elbow angles.
+  for(const side of [-1,1]) {
+    cheek(turret,side,0,84,p=>{
+      casting(p,106,39,53,40,62,porcelain);
+      for(let i=0;i<5;i++)
+        bar(p,12+i*6,0,62.1,2.3,31-i*2,.35,graphite);
+      drum(p,106,0,39,35,41,gunmetal,1);
+      drum(p,106,0,43,62,65,rubber,1);
+    },Math.PI/2);
+    cheek(upper,side,0,0,p=>{
+      drive(p,0,65,41);
+      casting(p,400,44,37,24,37,porcelain);
+      drum(p,400,0,31,20,25,steel,1);
+      // Counterweight is behind the shoulder axle and moves with the link.
+      bar(p,-50,0,13,74,30,26,gunmetal);
+      drum(p,-84,0,30,0,31,graphite,3);
+      drum(p,-84,0,24,30,33,gunmetal,1);
+      drum(p,-84,0,20,33,34,rubber,.4);
+      screw(p,-84,0,34,4);
+      for(let i=0;i<3;i++)bar(p,67+i*7,0,37.12,3,17,.45,ember,-.42);
+      for(let i=0;i<7;i++)bar(p,300+i*6,0,37.1,2,23-i*1.5,.34,graphite,-.18);
+      for(const x of [111,273])for(const y of [-19,19])screw(p,x,y,37,1.9);
+    });
+    cheek(fore,side,0,0,p=>{
+      drive(p,0,37,32.5);
+      casting(p,360,32,20,13,22,porcelain);
+      drum(p,360,0,17,11.5,14,steel,.5);
+      for(const x of [56,276])for(const y of [-12,12])screw(p,x,y,22,1.45);
+      for(let i=0;i<4;i++)bar(p,89+i*5,0,22.1,1.8,16,.34,gunmetal,-.23);
+    });
+    cheek(holder,side,0,0,p=>{
+      drum(p,0,0,17,22,24,rubber,.6);
+      drum(p,0,0,15.5,24,27,steel,.8);
+      drum(p,0,0,12.5,27,29,graphite,1);
+      bar(p,0,6,29.1,1.6,6,.3,ember);
+      for(const x of [-7,7])screw(p,x,0,29,1.6);
+    });
   }
+  cheek(upper,-1,0,0,p=>{
+    casting(p,314,42,31,-24.5,24.5,ceramicEdge);
+    drum(p,0,0,36,-39,39,graphite,1);
+  });
+  cheek(fore,-1,0,0,p=>{
+    casting(p,282,30,19,-13.5,13.5,ceramicEdge);
+    drum(p,0,0,27,-22,22,graphite,1);
+  });
 
-  // Fixed linear guide and moving cartridge share the exact same tip axis.
-  drum(holder,0,0,17,50,74,graphite,2);
-  drum(holder,0,0,15,48,52,steel,.7);
-  drum(holder,0,0,18,101,106,graphite,1);
-  drum(holder,0,0,15.5,106,109,steel,.7);
-  drum(holder,0,0,13,109,113,rubber,1);
-  ring(holder,0,16,106,3,1.1);
-  drum(pen,0,0,2.1,0,4,reservoir,.7,24);
-  turned(pen,0,0,[[2,3],[3,4],[6.4,15],[6.4,21],[0,21]],bright,32);
+  // The tool plate counter-rotates at the wrist. The orange sleeve is
+  // fixed, and the nib, reservoir and top plunger move as one cartridge.
+  drum(holder,0,0,12.5,-62,17,graphite,2);
+  drum(holder,0,0,14,-54,-29,ember,1.6);
+  drum(holder,0,0,14.5,-32,-27,gunmetal,.5);
+  drum(holder,0,0,14,-61,-55,steel,.7);
+  drum(holder,0,0,11.5,-69,-62,rubber,.7);
+  drum(holder,0,0,10,16,20,steel,.6);
+  drum(pen,0,0,1.8,0,4,reservoir,.7,24);
+  turned(pen,0,0,[[1.8,3],[3,4],[6.4,15],[6.4,21],[0,21]],bright,32);
   drum(pen,0,0,7,18,34,graphite,.9,32);
-  drum(pen,0,0,7.8,32,118,steel,.7,32);
-  drum(pen,0,0,8.2,115,122,ember,.5,40);
-  drum(pen,0,0,10,121,136,graphite,1.5,48);
-  drum(pen,0,0,8,135.9,137,steel,.45,40);
-  drum(pen,0,0,6.3,137,138.5,signal,.65,40);
+  for(let z=21;z<32;z+=3)drum(pen,0,0,7.4,z,z+1.2,gunmetal,.3,32);
+  drum(pen,0,0,7.8,32,159,steel,.7,32);
+  drum(pen,0,0,8.2,151,158,ember,.5,40);
+  drum(pen,0,0,10,158,167,graphite,1.5,48);
+  drum(pen,0,0,8,166.9,168,steel,.45,40);
+  drum(pen,0,0,6.3,168,169.5,signal,.65,40);
 
   // Batch rigid details by finish. Bolts, rims and slots never animate
   // independently, so they should not each cost a shadow pass draw call.
@@ -181,10 +231,12 @@ export function makeMachine(scene) {
       mesh.castShadow=mesh.receiveShadow=true;
     }
   }
-  return function pose(a,b,gap=.012,contact=false) {
-    upper.rotation.z=a;
-    fore.rotation.z=b;
-    pen.position.z=Math.max(0,gap)*1000;
+  return function pose(yaw,shoulder,elbow,gap=.012,contact=false,level=-shoulder-elbow) {
+    turret.rotation.z=yaw;
+    upper.rotation.y=-shoulder;
+    fore.rotation.y=-elbow;
+    holder.rotation.y=-level;
+    pen.position.z=gap*1000-130;
     signal.color.setHex(contact ? 0x2049cf : 0x202327);
     signal.emissive.setHex(contact ? 0x092778 : 0x000000);
   };

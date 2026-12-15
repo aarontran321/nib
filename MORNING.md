@@ -1,47 +1,41 @@
-# Nib
+# Nib · morning handoff
 
-Watch `captures/nib.mp4` first. The silent 13-second film opens on the
-requested stroke, cuts to the tip at touchdown and shows the two lifts.
-The camera is choreographed. The joint positions, pen contact and ink are
-from a single MuJoCo simulation. The MP4 stays local.
+Start with `captures/nib-spatial.mp4`. This is the new freestanding arm.
+The older captures in this folder show previous planar experiments.
+The 16-second film follows one measured run with a separately directed
+camera. It stays local.
 
 ## Try it
 
 From `/Users/aarontran/trace-arm`, run `.venv/bin/python serve.py` and open
-http://127.0.0.1:8765/. If already running, open the link directly.
-A fresh checkout also needs the Python environment and `npm ci --ignore-scripts`
-as described in README.md.
+http://127.0.0.1:8765/. A fresh checkout needs the Python and npm setup in
+README.md. The controls live behind the small button at bottom right.
 
-1. Draw a loop to the right of the base. Release to run it. The dotted line
-   is your request and the solid blue trail is measured pen contact.
-2. Drag the orange cube over the line or press D. On the preset the pen
-   lifts twice. Orange dashes mark skipped ink. Blue dashes show transfers.
-3. Press B to see the arm use the opposite elbow configuration. Drag in
-   Orbit mode to inspect the pen, then T for an overhead drawing view.
-4. Move the cube onto the base. The planner refuses the blocked start.
-   Z undoes an edit and R resets the scene. Space pauses or replays.
-5. F opens the film without replacing your drawing. Escape returns to it.
+1. Draw on the table to the right of the base. Drag the front orange tower
+   over your stroke. The arm lifts over blocked sections. Orange dashes
+   identify the missing ink. The other tower moves independently.
+2. Press D for the two-lift example. Orbit with a right drag to see the
+   shoulder pitch, elbow and self-leveling wrist. T looks down on the paper.
+3. Move a tower onto the base to see a refused motion. Z undoes and R resets.
+   Press F to watch the film. Escape returns to your drawing.
 
-## Engineering notes
+## Evidence
 
-The browser projects pointer rays onto the paper. The planner compares
-two continuous elbow branches and uses bounded joint-space A* between
-drawable runs. The 500 Hz simulation drives two hinges and a vertical
-pen actuator. Its normal load settles near 0.88 N. The planner also checks
-the wider visual housings. The physics model still uses capsule links.
+Run `.venv/bin/python -m pytest -q` and, with the server up, `node test_studio.mjs`.
+The D run lasted 12.766 simulated seconds. The closest measured collision
+shape stayed 24.36 mm from a tower across 500 Hz checks. Median drawing load
+was 1.07 N. Among exported ink samples, 95% landed within 0.64 mm of the
+nearest requested segment. That metric excludes skipped sections.
 
-Run `.venv/bin/python -m pytest -q` for the 28 tests. With the local server
-and Chrome running on the machine, `node test_studio.mjs` checks the main
-interactions. Recreate the film with `node record.mjs` and FFmpeg.
-
-This is a simulated instrument with illustrative parameters. It accepts
-one continuous stroke at a time. The search can miss narrow passages and
-the radial guide cannot guarantee that the elbow can reach every pose.
+The model uses simplified collision and friction parameters. It is not
+calibrated against a hardware prototype. The planner uses one elbow branch
+and a raised transfer, so it may miss feasible routes. Each gesture replaces
+the previous stroke. No uploads, deployment or external posts were made.
 
 ## Three draft posts
 
-1. I built Nib, a robot you can draw with. Sketch a path on the table, then drag the orange cube into it. The dotted line shows what you asked for. The blue line shows where the simulated pen touched the paper.
+1. Sketch a line, then drag a tower into its path. My simulated drawing arm has to decide where to lift, how to clear the tower and where it can start drawing again.
 
-2. The pen had room, but the elbow didn’t. On this figure eight the robot can reach the entire drawing by bending its elbow the other way. Try the Elbow button to see the difference.
+2. The two orange towers are 27 cm tall. I checked the simulated arm at 500 Hz during the two-lift demo. The closest gap between a tower and the robot’s collision geometry was about 24 mm.
 
-3. An early version of the simulated pen bounced hundreds of times in a single stroke. Separating normal contact from sliding drag gave me one clean touchdown. Now I can watch it lift twice to get around the block.
+3. I found a stroke the pen could reach but the shoulder couldn’t lift away from. Moving the raised waypoint farther from the base fixed it. Now that exact stroke is a regression test.

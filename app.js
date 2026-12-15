@@ -1,18 +1,29 @@
 import {film} from "./film.js";
 import {makeView} from './view.js';
 const $=s=>document.querySelector(s), canvas=$('canvas'), view=makeView(canvas);
-const minRadius=Math.sqrt(.4**2+.32**2+2*.4*.32*Math.cos(2.8));
+const minRadius=.18;
 const play=$('#play'),slider=$('#time'),history=[];
-const example=(block=[.125,-.172])=>({
-  points:Array.from({length:181},(_,i)=>[.455+.17*Math.sin(i*Math.PI/90),-.075+.125*Math.sin(i*Math.PI/45)]),block
+const example=(block=[-.24,-.20])=>({
+  points:Array.from({length:181},(_,i)=>[.455+.17*Math.sin(i*Math.PI/90),-.075+.125*Math.sin(i*Math.PI/45)]),blocks:[block,[.12,.4]]
 });
 let scene=example(), data=null, index=0, drag=null, orbit=false, top=false;
 let animation=0, request=0, busy=false, camera=null;
 const current=()=>data?.frames[index]?.[0]||0;
 const duration=()=>data?.frames.at(-1)?.[0]||0;
+let hint;
+function tools(open){
+  $('#panel').hidden=!open;
+  $('#tools').setAttribute('aria-expanded',open);
+}
+$('#tools').onclick=()=>tools($('#panel').hidden);
+$('#panel').addEventListener('click',e=>{
+  if(e.target.closest('button')&&e.target.id!=='play')tools(false);
+});
 function show(text,bad=false){
+  clearTimeout(hint);
+  hint=setTimeout(()=>$('output').classList.remove('active'),bad?6500:3100);
   $('output').textContent=text;
-  $('output').className=bad?'bad':'';
+  $('output').className=bad?'active bad':'active';
 }
 function paint(){
   view.draw(scene,data,index,!!drag&&!drag.orbit,camera);
@@ -56,22 +67,20 @@ async function submit(next){
   show('Planning…');$('small').textContent='';
   try{
     const [result]=await Promise.all([
-      fetch('/trace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)}).then(r=>r.json()),
+      fetch('/spatial',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)}).then(r=>r.json()),
       rewind(token)
     ]);
     if(token!==request)return;
     scene=next;data=result;index=0;
-    const lifts=data.frames.filter((f,i)=>i&&!f[5]&&data.frames[i-1][5]).length;
-    data.routedApproach=data.detours>lifts;
     window.runData=data;slider.max=duration()||1;
     view.fit(scene,data.frames);paint();lock(false);
     if(!duration()){show(data.error||'No safe route',true);return}
     $('small').textContent='Plan '+Math.round(data.planMs)+' ms · Sim '+Math.round(data.simMs)+' ms';
     const notes=[];
-    if(data.alternate)notes.push('Alternate elbow route');
+
     if(data.detours)notes.push(data.detours+' pen-up detour'+(data.detours===1?'':'s'));
     if(data.skipped.length)notes.push('Orange dashes mark skipped ink');
-    show(notes.join(' · ')||'Draw on the table or drag the orange block.');
+    show(notes.join(' · ')||'Draw on the table or drag the orange towers.');
     resume();
   }catch(error){
     if(token===request){console.error(error);lock(false);show('Simulation unavailable. Try Reset.',true)}
@@ -100,8 +109,11 @@ canvas.onpointerdown=e=>{
   if(drag||busy)return;
   canvas.setPointerCapture(e.pointerId);
   const rotate=orbit||e.button===2||e.shiftKey;
-  const block=!rotate&&view.hit(e);
-  drag={id:e.pointerId,orbit:rotate,block,x:e.clientX,y:e.clientY,p:view.point(e),old:scene,playing:!!animation};
+  const hit=rotate?null:view.hit(e),tower=hit?.tower,block=!!hit;
+  tools(false);
+  const p=view.point(e,hit?.height);
+  if(!rotate&&(!p||Math.abs(p[0])>.82||Math.abs(p[1])>.78))return;
+  drag={id:e.pointerId,orbit:rotate,block,tower,x:e.clientX,y:e.clientY,p,height:hit?.height,old:scene,playing:!!animation};
   if(rotate){canvas.style.cursor='grabbing';return}
   pause();
   if(!block){scene={...scene,points:[drag.p]};drag.outside=outside(drag.p)}
@@ -109,7 +121,7 @@ canvas.onpointerdown=e=>{
 };
 function outside(p){
   const r=Math.hypot(...p);
-  return r<minRadius||r>.72;
+  return r<minRadius||r>.757;
 }
 canvas.onpointermove=e=>{
   if(!drag){canvas.style.cursor=orbit||view.hit(e)?'grab':'crosshair';return}
@@ -118,12 +130,16 @@ canvas.onpointermove=e=>{
     view.orbit(e.clientX-drag.x,e.clientY-drag.y);drag.x=e.clientX;drag.y=e.clientY;
     top=false;$('#top').textContent='Top view';
   }else if(drag.block){
-    const p=view.point(e);
-    scene={...scene,block:drag.old.block.map((v,i)=>v+p[i]-drag.p[i])};
+    const p=view.point(e,drag.height);
+    if(!p)return;
+    const blocks=drag.old.blocks.slice();
+    blocks[drag.tower]=blocks[drag.tower].map((v,i)=>Math.max(-.71,Math.min(.71,v+p[i]-drag.p[i])));
+    scene={...scene,blocks};
   }else{
     const coalesced=e.getCoalescedEvents?.();
     for(const event of coalesced?.length?coalesced:[e]){
       const p=view.point(event),last=scene.points.at(-1);
+      if(!p)continue;
       drag.outside||=outside(p);
       if(Math.hypot(p[0]-last[0],p[1]-last[1])>.002)scene.points.push(p);
     }
@@ -136,7 +152,7 @@ canvas.onpointercancel=canvas.onlostpointercapture=e=>{
   const prev=drag,next=scene;drag=null;scene=prev.old;mode(orbit);
   if(prev.orbit)return;
   if(e.type==='pointercancel'||next===scene||next.points.length<2){
-    paint();show(data.error||'Draw on the table or drag the orange block.',!!data.error);if(prev.playing)resume();
+    paint();show(data.error||'Draw on the table or drag the orange towers.',!!data.error);if(prev.playing)resume();
   }else replace(next);
 };
 canvas.onwheel=e=>{e.preventDefault();if(!busy&&!drag){view.zoomBy(Math.exp(-e.deltaY*.001));paint()}};
@@ -147,8 +163,8 @@ play.onclick=async()=>{
   resume();
 };
 slider.oninput=()=>{seek(+slider.value);pause()};
-$('#detour').onclick=()=>replace(example([.50,-.17]));
-$('#challenge').onclick=()=>replace(example([.23,.39]));
+$('#detour').onclick=()=>replace(example([.55,-.19]));
+$('#challenge').onclick=()=>replace(example([.125,-.172]));
 $('#reset').onclick=()=>{if(!drag&&!busy){resetCamera(false);replace(example())}};
 $('#undo').onclick=()=>{
   if(drag||busy||!history.length)return;
@@ -157,21 +173,21 @@ $('#undo').onclick=()=>{
 window.onkeydown=e=>{
   if(screening){if(e.key==="Escape")exitFilm();return}
   if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||drag||busy)return;
-  const id={f:"watch",' ':'play',d:'detour',b:'challenge',r:'reset',z:'undo',t:'top'}[e.key.toLowerCase()];
+  if(e.key==='Escape'){tools(false);return}
+  const id={c:'tools',f:"watch",' ':'play',d:'detour',b:'challenge',r:'reset',z:'undo',t:'top'}[e.key.toLowerCase()];
   if(id){e.preventDefault();$('#'+id).click()}
 };
 window.onresize=()=>{view.resize();paint()};
 window.seek=t=>{seek(t);pause()};
 window.screenPoint=(...p)=>view.screen(...p);
-view.fit(scene,[]);paint();submit(new URLSearchParams(location.search).has('detour')?example([.50,-.17]):scene);
+view.fit(scene,[]);paint();submit(new URLSearchParams(location.search).has('detour')?example([.55,-.19]):scene);
 
 // The film uses the same renderer, pen loads and timestamped poses as playback.
 window.filmFrame=t=>{
   pause();
   const shot=film(t);
   document.body.classList.add('film');
-  $('#signature').hidden=false;
-  $('#signature').style.opacity=shot.title;
+
   camera={...shot.shot,reveal:shot.reveal};
   seek(shot.motion);
 };
@@ -182,7 +198,7 @@ function exitFilm(){
   if(!screening)return;
   const saved=screening;screening=null;
   cancelAnimationFrame(saved.raf);
-  document.body.classList.remove('film');$('#signature').hidden=true;
+  document.body.classList.remove('film');
   scene=saved.scene;data=saved.data;index=saved.index;camera=null;
   lock(false);paint();pause();
   if(saved.playing)resume();
@@ -192,15 +208,15 @@ $('#watch').onclick=async()=>{
   if(drag||busy||screening)return;
   const saved={scene,data,index,playing:!!animation};
   pause();lock(true);
-  const preset=example([.50,-.17]);
+  const preset=example([.55,-.19]);
   try{
-    const result=await fetch('/trace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(preset)}).then(r=>r.json());
+    const result=await fetch('/spatial',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(preset)}).then(r=>r.json());
     if(!result.frames.length)throw Error(result.error);
     scene=preset;data=result;index=0;screening=saved;
     const start=performance.now();
     function step(now){
       const t=(now-start)/1000;
-      if(t>=13){exitFilm();return}
+      if(t>=16){exitFilm();return}
       window.filmFrame(t);
       saved.raf=requestAnimationFrame(step);
     }

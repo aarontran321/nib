@@ -36,87 +36,147 @@ function tile(size,draw){
   return map;
 }
 
-function table(){
-  const map=tile(512,(c,n)=>{
-    c.fillStyle='#e6e5e1';c.fillRect(0,0,n,n);
-    c.fillStyle='#aba99f';
-    for(let x=64;x<n;x+=128)for(let y=64;y<n;y+=128){
-      c.beginPath();c.arc(x,y,1.8,0,2*Math.PI);c.fill();
-    }
-  });
-  map.wrapS=map.wrapT=T.RepeatWrapping;
-  map.repeat.set(100,100);
-  map.offset.set(.125,.125);
-  map.anisotropy=4;
-  const floor=new T.Mesh(new T.PlaneGeometry(20,20),
-    new T.MeshStandardMaterial({map,roughness:.96}));
-  floor.receiveShadow=true;
-  return floor;
+function enamel(color,metalness=.05,roughness=.59){
+  return new T.MeshStandardMaterial({color,metalness,roughness});
 }
 
-// Soft occlusion at the narrow foot is independent of the key light's shadow.
-function footprint(){
-  const map=tile(128,(c,n)=>{
-    c.fillStyle='#26170d';
-    c.filter='blur(6px)';
-    c.fillRect(21,21,n-42,n-42);
+function part(parent,geometry,material,x,y,z){
+  const obj=new T.Mesh(geometry,material);
+  obj.position.set(x,y,z);
+  obj.castShadow=obj.receiveShadow=true;
+  parent.add(obj);
+  return obj;
+}
+
+function casting(parent,w,d,h,corner,bevel,x,y,z,material){
+  const path=new T.Shape();
+  const a=w/2-corner,b=d/2-corner,r=corner-bevel;
+  for(const [i,[u,v]] of [[a,b],[-a,b],[-a,-b],[a,-b]].entries()){
+    path.absarc(u,v,r,i*Math.PI/2,(i+1)*Math.PI/2,false);
+  }
+  path.closePath();
+  const geometry=new T.ExtrudeGeometry(path,{depth:h-2*bevel,bevelThickness:bevel,
+    bevelSize:bevel,bevelSegments:4,curveSegments:6});
+  return part(parent,geometry,material,x,y,z+bevel);
+}
+
+function draftingSurface(){
+  // Top-face UVs from ExtrudeGeometry are XY in metres. The texture uses
+  // machine coordinates in millimetres, with positive Y away from the operator.
+  const map=tile(3072,(c,n)=>{
+    c.setTransform(n/1800,0,0,n/1800,n/2,n/2);
+    c.fillStyle='#e7e6e0';c.fillRect(-900,-900,1800,1800);
+    c.fillStyle='#bdbcb4';
+    for(let x=-750;x<=800;x+=50)for(let y=-700;y<=700;y+=50){
+      c.beginPath();c.arc(x,y,1.1,0,2*Math.PI);c.fill();
+    }
+    c.strokeStyle='#bcbdb6';c.lineWidth=.75;
+    c.beginPath();c.roundRect(-760,-715,1580,1430,19);c.stroke();
+    function ruler(direction=1){
+      c.fillStyle='#777971';c.font='500 11px monospace';c.textAlign='center';
+      for(let mm=-700; mm<=700; mm+=5){
+        const major=mm%100===0;
+        const length=major?17:mm%50===0?12:mm%10===0?7:3;
+        c.fillRect(mm-.46,0,.92,length);
+        if(major)c.fillText(String(mm*direction),mm,31);
+      }
+      c.fillText('mm',746,13);
+    }
+    c.save();c.translate(0,723);ruler();c.restore();
+    c.save();c.translate(-768,0);c.rotate(Math.PI/2);ruler(-1);c.restore();
+    c.fillStyle='#858781';
+    for(const x of [-720,720])for(const y of [-680,680]){
+      c.fillRect(x-10,y-.65,20,1.3);c.fillRect(x-.65,y-10,1.3,20);
+      c.beginPath();c.arc(x,y,6,0,Math.PI*2);c.stroke();
+    }
   });
-  const shade=new T.Mesh(new T.PlaneGeometry(.146,.146),
-    new T.MeshBasicMaterial({map,transparent:true,opacity:.55,depthWrite:false}));
-  shade.position.z=.00004;
+  map.repeat.set(1/1.8,1/1.8);
+  map.offset.set(.5+.03/1.8,.5);
+  map.anisotropy=4;
+  return new T.MeshStandardMaterial({map,roughness:.9});
+}
+
+function shadow(parent,x,y,z,w,d,opacity,blur){
+  const map=tile(128,(c,n)=>{
+    c.fillStyle='#271e18';c.filter='blur('+blur+'px)';
+    c.fillRect(22,22,n-44,n-44);
+  });
+  const shade=new T.Mesh(new T.PlaneGeometry(w,d),
+    new T.MeshBasicMaterial({map,transparent:true,opacity,depthWrite:false}));
+  shade.position.set(x,y,z);
   shade.raycast=()=>{};
-  return shade;
+  parent.add(shade);
+}
+
+function workbench(){
+  const bench=new T.Group();
+  const shell=enamel(0xd5d5cf), frame=enamel(0x3a3d40,.48,.48);
+  const foot=enamel(0x232428), metal=enamel(0xb9bab8,.8,.32);
+  const floor=part(bench,new T.PlaneGeometry(80,80),enamel(0xa8a7a2,0,.96),0,0,-.4);
+  floor.castShadow=false;
+  shadow(bench,.03,0,-.3988,2.5,2.24,.26,9);
+  casting(bench,1.7,1.56,.056,.058,.006,.03,0,-.056,[draftingSurface(),shell]);
+  casting(bench,1.682,1.542,.012,.053,.002,.03,0,-.068,frame);
+  casting(bench,1.67,1.53,.062,.05,.006,.03,0,-.13,shell);
+  casting(bench,1.60,1.46,.017,.042,.003,.03,0,-.147,frame);
+  for(const x of [-.67,.73])for(const y of [-.63,.63]){
+    part(bench,new RoundedBoxGeometry(.137,.137,.215,3,.022),shell,x,y,-.249);
+    part(bench,new RoundedBoxGeometry(.14,.14,.015,3,.005),frame,x,y,-.359);
+    const stem=part(bench,new T.CylinderGeometry(.044,.044,.023,32),metal,x,y,-.376);
+    const pad=part(bench,new T.CylinderGeometry(.06,.063,.018,32),foot,x,y,-.391);
+    stem.rotation.x=pad.rotation.x=Math.PI/2;
+    shadow(bench,x,y,-.3985,.195,.195,.58,9);
+  }
+  return bench;
 }
 
 function obstacle(){
   const block=new T.Group();
-  block.add(footprint());
-  function housing(width,height,base,radius,color){
-    const mesh=new T.Mesh(new RoundedBoxGeometry(width,width,height,3,radius),
-      new T.MeshStandardMaterial({color,roughness:.62}));
-    mesh.position.z=base+height/2;
-    mesh.castShadow=mesh.receiveShadow=true;
-    block.add(mesh);
+  const orange=enamel(0xff5903,.03,.54), seal=enamel(0x742504,.1,.63);
+  const alloy=enamel(0xa2a3a1,.82,.34), graphite=enamel(0x272828,.32,.5);
+  shadow(block,0,0,.00021,.146,.146,.54,6);
+  for(const [w,h,z,r,material] of [
+    [.094,.01,0,.003,graphite],
+    [.10,.232,.008,.008,orange],
+    [.094,.005,.238,.002,seal],
+    [.10,.025,.242,.007,orange],
+  ]){
+    part(block,new RoundedBoxGeometry(w,w,h,3,r),material,0,0,z+h/2);
   }
-  housing(.094,.007,0,.002,0x8e2f0b);
-  housing(.1,.094,.006,.007,0xff5003);
-
-  // Recessed grip pattern, with the lower lip facing the key light.
-  const grip=tile(256,(c,n)=>{
-    for(let x=48;x<n;x+=80)for(let y=48;y<n;y+=80){
-      const g=c.createLinearGradient(x-8,y-14,x+8,y+14);
-      g.addColorStop(0,'#902201');g.addColorStop(.74,'#da4204');g.addColorStop(1,'#ffb16a');
-      c.fillStyle=g;c.beginPath();c.arc(x,y,17,0,Math.PI*2);c.fill();
-    }
-  });
-  const detail=new T.Mesh(new T.PlaneGeometry(.033,.033),
-    new T.MeshStandardMaterial({map:grip,transparent:true,depthWrite:false,roughness:.56}));
-  detail.position.z=.10005;
-  block.add(detail);
+  // Four captive hex fasteners and a fluted central grip.
+  for(const x of [-.032,.032])for(const y of [-.032,.032]){
+    const head=part(block,new T.CylinderGeometry(.0046,.005,.0015,18),alloy,x,y,.26755);
+    const socket=part(block,new T.CylinderGeometry(.0024,.0024,.0006,6),graphite,x,y,.2683);
+    head.rotation.x=socket.rotation.x=Math.PI/2;
+  }
+  const ribs=new T.InstancedMesh(new RoundedBoxGeometry(.041,.0035,.004,2,.0016),orange,5);
+  for(let i=0;i<5;i++)ribs.setMatrixAt(i,new T.Matrix4().makeTranslation(0,(i-2)*.007,.268));
+  ribs.castShadow=ribs.receiveShadow=true;
+  block.add(ribs);
   return block;
 }
 
 export function makeStudio(scene,renderer){
-  scene.background=new T.Color(0xf1efe9);
+  scene.background=new T.Color(0xd8d6d0);
+  scene.fog=new T.Fog(0xd8d6d0,4,11);
   scene.environment=studioMap();
   scene.environmentIntensity=.47;
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=T.PCFShadowMap;
   const key=new T.DirectionalLight(0xfff7ef,1.6);
-  key.position.set(-.72,.93,1.7);
-  key.target.position.set(.23,0,0);
+  key.position.set(-1.6,1.55,3.35);
   key.castShadow=true;
-  key.shadow.mapSize.set(1536,1536);
-  Object.assign(key.shadow.camera,{left:-1.08,right:1.08,top:1.08,bottom:-1.08,near:.4,far:4});
+  key.shadow.mapSize.set(2048,2048);
+  Object.assign(key.shadow.camera,{left:-1.45,right:1.45,top:1.45,bottom:-1.45,near:1,far:6});
   key.shadow.camera.updateProjectionMatrix();
   key.shadow.bias=-.0001;
   key.shadow.normalBias=.0007;
-  key.shadow.radius=4;
+  key.shadow.radius=3.5;
   const fill=new T.HemisphereLight(0xf7faff,0xf0e6d8,.88);
   fill.position.set(0,0,1);
   const edge=new T.DirectionalLight(0xe1ecff,.63);
   edge.position.set(1.2,-.48,.83);
   const block=obstacle();
-  scene.add(key,key.target,fill,edge,table(),block);
+  scene.add(key,key.target,fill,edge,workbench(),block);
   return block;
 }

@@ -146,7 +146,8 @@ async function run(stroke,{replay=false}={}){
     $('small').textContent='Plan '+Math.round(result.planMs)+' ms · Sim '+Math.round(result.simMs)+' ms';
     const notes=[];
     if(result.detours)notes.push(result.detours+' pen-up detour'+(result.detours===1?'':'s'));
-    if(result.skipped.length)notes.push('orange dashes mark skipped ink');
+    if(result.outOfReach)notes.push('out-of-reach parts skipped');
+    else if(result.skipped.length)notes.push('orange dashes mark skipped ink');
     if(notes.length)show(notes.join(' · ').replace(/^./,c=>c.toUpperCase()));else show('');
     refreshButtons();paint();resume();
   }catch(error){
@@ -294,7 +295,7 @@ canvas.onpointermove=e=>{
       sketch.outside||=outside(p);
       if(Math.hypot(p[0]-last[0],p[1]-last[1])>.002)sketch.points.push(p);
     }
-    if(sketch.outside)show('Outside reach · stay between the dashed rings',true);
+    if(sketch.outside)show('Outside reach · the arm will skip that part');
   }
   paint();
 };

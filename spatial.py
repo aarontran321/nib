@@ -67,7 +67,11 @@ def sample(points):
         n = max(1,ceil(dist(p,last)/.003))
         for i in range(1,n+1):
             xy = tuple(a+(b-a)*i/n for a,b in zip(last,p))
-            yield xy,ik(*xy)
+            try:
+                q = ik(*xy)
+            except ValueError:
+                q = None  # Out of reach: drawn around like an obstacle.
+            yield xy,q
         last = p
 
 
@@ -102,11 +106,11 @@ def plan(points, blocks, start=None):
         i = len(samples)
         if i>=LIMIT:
             raise ValueError("Shorten the stroke")
-        if i and dist(samples[-1][1],q)>.3:
-            raise ValueError("Stroke unreachable · yaw limit")
+        # A large joint step (crossing the yaw seam) ends the run: lift, swing, resume.
+        seam = i and q and samples[-1][1] and dist(samples[-1][1],q)>.3
         samples.append((xy,q))
-        if clear(q,blocks):
-            if not runs or runs[-1][1]!=i-1:
+        if q and clear(q,blocks):
+            if not runs or runs[-1][1]!=i-1 or seam:
                 runs.append([i,i])
             else:
                 runs[-1][1]=i
@@ -120,6 +124,8 @@ def plan(points, blocks, start=None):
             safe.append((a,b))
     runs = safe
     if not runs:
+        if not any(q for _,q in samples):
+            raise ValueError("Stroke unreachable · draw closer to the arm")
         raise ValueError("No drawable section · move a tower")
     if len(runs)>10:
         raise ValueError("Too many transfers · simplify the stroke")
@@ -169,14 +175,14 @@ def plan(points, blocks, start=None):
     for q in arr[:, :3]:
         if not clear(q, blocks, .006):
             raise ValueError("Transfer blocked · move a tower")
-    return arr,skipped,len(runs)-1
+    return arr,skipped,len(runs)-1,not all(q for _,q in samples)
 
 
 def simulate(points, blocks, start=None):
     t0 = split = perf_counter()
     frames,physics = [],[]
     try:
-        route,skipped,detours = plan(points,blocks,start)
+        route,skipped,detours,reach = plan(points,blocks,start)
         start = np.asarray(HOME if start is None else start, float)
         split = perf_counter()
         d = mujoco.MjData(MODEL)
@@ -225,7 +231,7 @@ def simulate(points, blocks, start=None):
                 physics.append([.012-lift,load,*d.actuator_force])
         if not any(f[5] for f in frames):
             raise ValueError("Pen did not reach paper")
-        return dict(frames=frames,physics=physics,skipped=skipped,detours=detours,
+        return dict(frames=frames,physics=physics,skipped=skipped,detours=detours,outOfReach=reach,
                     end=[float(v) for v in d.qpos[:3]],error="",planMs=(split-t0)*1000,simMs=(perf_counter()-split)*1000)
     except ValueError as exc:
         return dict(error=str(exc),frames=[],physics=[],skipped=[],detours=0)

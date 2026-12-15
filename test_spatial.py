@@ -77,8 +77,8 @@ def test_spatial_replay(monkeypatch, blocks, transfers):
 
 
 @pytest.mark.parametrize("points,blocks", [
-    ([(.35, .1), (.9, .2)], CLEAR),
-    ([(.35, .1), (-.35, -.1)], CLEAR),
+    ([(.9, .1), (1.1, .2)], CLEAR),
+    ([(.05, .0), (-.05, .05)], CLEAR),
     ([(.4, -.01), (.4, .01)], [[.4, 0], [.12, .4]]),
     (EIGHT, [[0, 0], [.12, .4]]),
     (EIGHT, [[.45, .2], [.47, .2]]),
@@ -112,6 +112,20 @@ def test_filtered_commands_are_checked_before_simulation(monkeypatch):
     monkeypatch.setattr(np, "convolve", corrupted_filter)
     with pytest.raises(ValueError, match="Transfer blocked"):
         spatial.plan(EIGHT, DETOUR)
+
+
+@pytest.mark.parametrize("points, runs", [
+    ([(.35, .1), (.9, .2)], 1),     # leaves the outer reach
+    ([(.35, .1), (-.35, -.1)], 2),  # passes over the base
+])
+def test_out_of_reach_parts_are_skipped_not_rejected(points, runs):
+    result = spatial.simulate(points, [[-.5, .5], [.12, .4]])
+    assert not result["error"], result["error"]
+    assert result["outOfReach"] and result["skipped"]
+    assert result["detours"] == runs - 1
+    ink = np.asarray([f for f in result["frames"] if f[5]])
+    assert np.hypot(ink[:, 3], ink[:, 4]).max() < .76 and np.hypot(ink[:, 3], ink[:, 4]).min() > .17
+    np.testing.assert_allclose(ink[0, 3:5], points[0], atol=.002)
 
 
 def test_strokes_chain_from_the_previous_measured_pose():

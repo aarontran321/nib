@@ -77,7 +77,13 @@ try{
   await page.waitForSelector('body:not(.film)');
   assert.deepEqual(await page.evaluate(()=>runData.frames.filter(f=>f[5]).at(-1)),end);
 
+  // Leaving the reach is forgiven: the reachable part is drawn, the rest skipped.
   await stroke([[.45,.02],[.78,.02]]);
+  [error,,state]=await idle();
+  assert.equal(error,'');
+  assert.ok(await page.evaluate(()=>runData.outOfReach&&runData.skipped.length>0));
+  // A stroke entirely inside the base's dead zone cannot be drawn at all.
+  await stroke([[.06,0],[-.04,.06]]);
   [error]=await idle();
   assert.match(error,/unreachable/);
   assert.deepEqual(errors,[]);

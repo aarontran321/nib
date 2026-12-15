@@ -1,4 +1,4 @@
-# Trace Arm
+# Nib
 
 Draw a route on a tabletop. Move a block into the way. Can the arm still finish the stroke?
 
@@ -19,7 +19,7 @@ With Python 3.13, run `python3 -m venv .venv`, then `.venv/bin/pip install -r re
 
 ## Draw and replay
 
-After the setup above, run `.venv/bin/python serve.py` and open
+After the setup above, run `npm ci --ignore-scripts` for the local Three.js renderer, then `.venv/bin/python serve.py` and open
 http://127.0.0.1:8765/. The figure eight plays immediately. Draw a new stroke
 or move the orange square. Space pauses or replays, D loads the detour, B loads the elbow test,
 Z undoes the latest edit and R restores the example. Each request starts at
@@ -67,3 +67,11 @@ Ink requires more than 0.01 N normal force. The API pairs each frame with
 [gap in m, load in N, shoulder torque in N·m, elbow torque in N·m] in
 `physics`. Negative gap indicates soft contact penetration. All values are
 simulated. The physical parameters are illustrative and uncalibrated.
+
+## Studio controls
+
+Draw directly on the paper in any view. Drag the cube by its visible faces.
+Orbit with the Orbit tool, Shift-drag or right drag. Scroll to zoom. T switches
+between studio and overhead views. The timeline scrubs the recorded run.
+The browser loads local assets only. Without WebGL2 or the installed Three.js
+package, the original overhead renderer is available at `/flat`.

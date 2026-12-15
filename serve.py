@@ -1,9 +1,17 @@
-"""Loopback-only Trace Arm demo."""
+"""Loopback-only Nib demo."""
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from trace_arm import simulate
+
+
+ROOT = Path(__file__).parent
+THREE = ROOT / "node_modules/three"
+FILES = {"/": ROOT / "index.html", "/flat": ROOT / "flat.html",
+         "/three.js": THREE / "build/three.module.js",
+         "/RoundedBoxGeometry.js": THREE / "examples/jsm/geometries/RoundedBoxGeometry.js",
+         **{"/"+name: ROOT / name for name in ("app.js", "view.js", "machine.js", "studio.js")}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -16,9 +24,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path.split("?")[0] != "/":
+        path = FILES.get(self.path.split("?")[0])
+        if not path or not path.is_file():
             return self.send_error(404)
-        self.reply(Path(__file__).with_name("index.html").read_bytes(), "text/html")
+        if path.name == "index.html" and not FILES["/three.js"].exists():
+            path = FILES["/flat"]
+        self.reply(path.read_bytes(), "text/javascript" if path.suffix == ".js" else "text/html")
 
     def do_POST(self):
         if self.path != "/trace":

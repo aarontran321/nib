@@ -72,3 +72,13 @@ captures/physical.mp4 is silent H.264, 1920 × 1080, 285 frames at 30 fps.
 Reproduce with the steps in MORNING.md. The top-down view exaggerates
 carriage motion for legibility. Next priority is comparing tracking error
 and contact stability under changes in motor limits or carriage mass.
+
+## Nib · 3D studio
+
+Install with `npm ci --ignore-scripts` and run `.venv/bin/python serve.py`.
+Local Three.js uses the same measured frames as the overhead renderer.
+Chrome at 1280 × 800 and 375 × 790 passed both presets, undo/reset, cube
+drag from the top face, a freehand stroke and unreachable input. The 26
+Python tests passed. The full model is illustrative. The small surface
+penetration in MuJoCo is clamped to zero in the visual nib only. Next pass
+tightens framing, checks housing clearance and records the film.

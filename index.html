@@ -2,403 +2,61 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Trace Arm</title>
+<title>Nib</title>
+<link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"three":"/three.js"}}</script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#eeede7;color:#272b2c;font:14px system-ui,sans-serif}
-canvas{display:block;width:100%;height:100dvh;cursor:crosshair;touch-action:none}
-header,footer{position:fixed;left:0;right:0;pointer-events:none;display:flex;align-items:center}
-header{top:0;justify-content:space-between;padding:24px 3.5vw}
-h1{font-size:21px;letter-spacing:-1px;margin:0;font-weight:650}
-#load{font:11px ui-monospace,monospace;color:#555954;display:block;min-height:14px;margin-top:5px}
-#load[data-contact=true]{color:#134ac5}
-aside{display:flex;gap:18px;font-size:12px;color:#484b48}
-aside span{display:flex;align-items:center;gap:7px}
-aside span:before{content:"";width:24px;border-top:2px dotted #626663}
-aside .ink:before{border-top:3px solid #134ac5}
-aside .skip:before{border-top:2px dashed #af420c}
-aside .lift:before{border-top:2px dashed #607ea8}
-[hidden]{display:none}
-footer{bottom:22px;flex-direction:column;gap:10px}
-nav{display:flex;gap:2px;padding:5px;background:#fdfcf7;border-radius:32px;pointer-events:auto;box-shadow:0 2px 8px #31281512,0 0 0 1px #3128150d}
-button{font:550 13px system-ui;color:inherit;border:0;border-radius:24px;background:transparent;cursor:pointer;padding:11px 16px}
-button:hover:enabled{background:#efeee9}
-button:disabled{opacity:.38;cursor:default}
-#play{background:#26292b;color:white;min-width:98px}
-#play:hover:enabled{background:#414648}
+body{margin:0;overflow:hidden;background:#efeee8;color:#242622;font:14px system-ui,sans-serif}
+canvas{display:block;width:100%;height:100dvh;touch-action:none;cursor:crosshair}
+header,footer{position:fixed;left:0;right:0;display:flex;align-items:center;pointer-events:none}
+header{top:0;justify-content:space-between;padding:24px 3vw}
+h1{margin:0;font:bold 36px/1 Georgia,serif;letter-spacing:-2.6px}
+h1:after{content:"";display:inline-block;background:#ff5416;border-radius:50%;width:7px;height:7px;margin-left:3px}
+#load,small,time{font:11px ui-monospace,monospace;letter-spacing:-.25px;color:#525553}
+#load{margin-top:8px;display:block}
+nav,.bar{display:flex;gap:3px;pointer-events:auto;padding:5px;border-radius:28px;background:#fffefaeb;box-shadow:0 2px 10px #35281212,0 0 0 1px #1414110d}
+button{cursor:pointer;color:inherit;font:550 13px system-ui,sans-serif;border:0;background:transparent;border-radius:24px;padding:11px 15px}
+button:hover:enabled{background:#e9e8e2}
+button:disabled{opacity:.35;cursor:default}
+button[aria-pressed=true],#play,#play:hover{background:#252724;color:white}
+#play{min-width:95px}
+footer{bottom:max(18px,env(safe-area-inset-bottom));flex-direction:column;gap:11px}
 output{text-align:center;font-size:13px;font-weight:500;max-width:94vw}
-output.bad{color:#9e3100}
-small{font:11px ui-monospace,monospace;color:#686b66;text-align:center;min-height:14px}
-@media(max-width:600px){
-header{padding:16px 4vw}h1{font-size:19px}aside{display:grid;grid-template-columns:auto auto;gap:4px 10px;font-size:11px}
-aside span:before{width:14px}
-button{padding:12px clamp(6px,2.3vw,13px);font-size:12px}#play{min-width:72px}
-footer{bottom:max(10px,env(safe-area-inset-bottom));gap:8px}
-small{font-size:clamp(8px,2.5vw,10px)}output{font-size:12px}}
-@media(max-height:500px){
-header{padding:8px 3vw}footer{gap:3px;bottom:6px}
-nav{padding:3px}button{padding:7px 11px}output{font-size:12px}}
+output.bad{color:#a23109}
+.transport{display:flex;gap:10px;align-items:center;pointer-events:auto}
+input{width:min(240px,45vw);height:12px;accent-color:#242622;cursor:ew-resize;margin:0}
+small{min-width:140px;text-align:right}
+#signature{position:fixed;bottom:8%;width:100%;text-align:center;font-size:75px;pointer-events:none}
+body.film header,body.film footer{display:none}
+@media(max-width:620px){
+header{padding:18px 4vw}h1{font-size:29px}
+button{font-size:12px;padding:10px clamp(6px,2.2vw,12px)}
+#play{min-width:73px}footer{gap:9px}output{font-size:12px}small{min-width:0;font-size:9px}
+input{width:30vw}#load{font-size:10px}
+}
+@media(max-height:500px){header{padding:8px 2vw}footer{bottom:6px;gap:4px}button{padding:7px 10px}}
 </style>
-<canvas aria-label="Draw a stroke or drag the orange block"></canvas>
-<header>
-  <div><h1>Trace Arm</h1><span id="load"></span></div>
-  <aside>
-    <span>Requested</span><span class="ink">Measured</span>
-    <span class="skip" hidden>Skipped</span><span class="lift" hidden>Pen up</span>
-  </aside>
-</header>
+<canvas aria-label="Draw on the table or move the orange block"></canvas>
+<header><div><h1>Nib</h1><span id="load"></span></div>
+<div class="bar" aria-label="Camera controls">
+<button id="draw" aria-pressed="true" title="Draw on the table">Draw</button>
+<button id="orbit" aria-pressed="false" title="Drag to rotate the camera">Orbit</button>
+<button id="top" title="Switch between overhead and studio view (T)">Top view</button>
+</div></header>
 <footer>
-<output aria-live="polite"></output>
+<output aria-live="polite">Preparing the table…</output>
 <nav aria-label="Playback and examples">
-<button id="play" title="Play or pause (Space)">Play</button>
-<button id="detour" title="Try a detour around the block (D)">Detour</button>
-<button id="challenge" title="Place the block in the elbow path (B)">Elbow</button>
+<button id="play" disabled>Play</button>
+<button id="detour" title="Try a blocked stroke (D)">Detour</button>
+<button id="challenge" title="Alternate elbow route (B)">Elbow</button>
 <button id="undo" title="Undo (Z)" disabled>Undo</button>
-<button id="reset" title="Reset example (R)">Reset</button>
+<button id="reset" title="Reset example and view (R)">Reset</button>
 </nav>
-<small></small>
+<div class="transport"><time>0.00 s</time><input id="time" aria-label="Playback position" type="range" min="0" max="1" step=".001" value="0" disabled><small></small></div>
 </footer>
-<script>
-const $ = selector => document.querySelector(selector);
-const canvas = $('canvas'), ctx = canvas.getContext('2d');
-const play = $('#play'), statusLine = $('output'), stats = $('small');
-const example = () => ({
-  points:Array.from({length:181},(_,i)=>[.455+.17*Math.sin(i*Math.PI/90),-.075+.125*Math.sin(i*Math.PI/45)]),
-  block:[.125,-.172]
-});
-const historyStack = [];
-let scene=example(), frames=[], index=0, running=false, drag=null, request=0;
-let scale, ox, oy, start, rewinding=false;
-const screen = ([x,y]) => [ox+x*scale,oy-y*scale];
-const world = e => [(e.clientX-ox)/scale,(oy-e.clientY)/scale];
-const endTime = () => frames.at(-1)?.[0] || 0;
-
-function resize(){
-  const w=canvas.clientWidth, h=canvas.clientHeight, d=devicePixelRatio;
-  canvas.width=w*d; canvas.height=h*d;
-  ctx.setTransform(d,0,0,d,0,0);
-  // Include both links throughout any bypass, even on narrow screens.
-  let left=-.085, right=.718, top=.454, bottom=-.253;
-  function include(x,y,pad){
-    left=Math.min(left,x-pad); right=Math.max(right,x+pad);
-    top=Math.max(top,y+pad); bottom=Math.min(bottom,y-pad);
-  }
-  include(...scene.block,.06);
-  for(const point of scene.points)include(...point,.012);
-  for(const [,a,,x,y] of frames){
-    include(.4*Math.cos(a),.4*Math.sin(a),.05);
-    include(x,y,.033);
-  }
-  const head=h<=500?40:72, foot=h<=500?90:148;
-  scale=Math.min(w*.94/(right-left),Math.max(h-head-foot,h*.42)/(top-bottom));
-  ox=(w-(left+right)*scale)/2;
-  oy=(h+head-foot+(top+bottom)*scale)/2;
-  paint();
-}
-function disc(x,y,r,fill){
-  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=fill; ctx.fill();
-}
-function gradient(x,y,r,colors){
-  const g=ctx.createLinearGradient(x-r*.45,y-r,x+r*.45,y+r);
-  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
-  return g;
-}
-function shadow(amt){
-  ctx.shadowColor=amt?'#34291d55':'transparent';
-  ctx.shadowBlur=amt*scale*devicePixelRatio;
-  ctx.shadowOffsetX=amt*scale*devicePixelRatio*.45;
-  ctx.shadowOffsetY=amt*scale*devicePixelRatio*.78;
-}
-// Machined surfaces use light in table coordinates. Only the hardware rotates.
-function alloy(x,y){
-  const g=ctx.createConicGradient(-.2,x,y);
-  ['#999995','#f8faf7','#a9aba8','#666864','#e3e3df','#fff','#858784','#cfcfcb','#999995']
-    .forEach((color,i)=>g.addColorStop(i/8,color));
-  return g;
-}
-function bolt(x,y,r,angle){
-  disc(x,y+r*.13,r*1.14,'#ffffff55');
-  disc(x,y,r*1.1,'#181b1d');
-  disc(x,y,r*.87,gradient(x,y,r,['#fafaf7','#878a88','#414441']));
-  ctx.beginPath();
-  for(let i=0;i<6;i++){
-    const t=angle+i*Math.PI/3;
-    ctx.lineTo(x+r*.46*Math.cos(t),y+r*.46*Math.sin(t));
-  }
-  ctx.fillStyle='#1d2022';ctx.fill();
-}
-function joint([x,y],radius,angle){
-  const r=radius*scale;
-  shadow(.006);
-  disc(x,y,r,gradient(x,y,r,['#fffef7','#d3d1c7','#777873']));
-  shadow(0);
-  disc(x,y,r*.93,'#212325');
-  disc(x,y,r*.90,alloy(x,y));
-  disc(x,y,r*.83,'#121619');
-  disc(x,y,r*.79,gradient(x,y,r,['#555858','#303438','#181b1d']));
-  for(let i=0;i<6;i++){
-    const phi=angle+(i+.5)*Math.PI/3;
-    bolt(x+r*.644*Math.cos(phi),y+r*.644*Math.sin(phi),r*.076,phi);
-  }
-  disc(x,y,r*.495,'#666966');
-  disc(x,y,r*.472,'#101214');
-  disc(x,y,r*.428,alloy(x,y));
-  disc(x,y,r*.369,gradient(x,y,r*.4,['#111417','#383c3e']));
-  disc(x,y,r*.324,gradient(x,y,r*.33,['#4a4d4d','#1c1f23']));
-  // Shaft index is fixed to the driven link.
-  ctx.beginPath();
-  ctx.moveTo(x+r*.14*Math.cos(angle),y+r*.14*Math.sin(angle));
-  ctx.lineTo(x+r*.30*Math.cos(angle),y+r*.30*Math.sin(angle));
-  ctx.strokeStyle='#e5e6dd';ctx.lineWidth=r*.048;ctx.stroke();
-}
-function link(a,b,root,tip,elevation){
-  const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
-  const ux=dx/length,uy=dy/length,nx=-uy,ny=ux;
-  root*=scale;tip*=scale;
-  const axis=Math.atan2(dy,dx);
-  function shell(inset,depth,fill){
-    const shiftX=depth*.45,shiftY=depth*.78;
-    const p=root-inset,q=tip-inset;
-    ctx.beginPath();
-    ctx.arc(a[0]+shiftX,a[1]+shiftY,p,axis+Math.PI/2,axis+1.5*Math.PI);
-    ctx.arc(b[0]+shiftX,b[1]+shiftY,q,axis-Math.PI/2,axis+Math.PI/2);
-    ctx.closePath();ctx.fillStyle=fill;ctx.fill();
-  }
-  shadow(elevation);
-  shell(0,scale*.005,'#767671');
-  shadow(0);
-  shell(0,scale*.0025,'#aaa9a1');
-  // The two rounded shoulders swap brightness as the arm moves past the light.
-  const light=.45*nx+.78*ny;
-  const g=ctx.createLinearGradient(a[0]-nx*root,a[1]-ny*root,a[0]+nx*root,a[1]+ny*root);
-  for(const [stop,v] of [[0,157+light*61],[.09,208+light*38],[.22,238+light*14],
-                          [.44,248],[.72,242-light*10],[.91,209-light*36],[1,156-light*57]]){
-    g.addColorStop(stop,'rgb('+v+','+(v-2)+','+(v-10)+')');
-  }
-  shell(0,0,g);
-  shell(scale*.004,0,gradient(...a,length,['#fffef7','#f9f7ef','#e6e3d8']));
-  // Narrow reveal where the moulded top cover meets the casting.
-  ctx.strokeStyle='#807c6e55';ctx.lineWidth=.00085*scale;ctx.stroke();
-  for(const [p,sign,r] of [[a,1,root],[b,-1,tip]]){
-    const d=r*2.03;
-    bolt(p[0]+sign*d*ux,p[1]+sign*d*uy,.0028*scale,axis);
-  }
-}
-function carriage([x,y],sample,ink){
-  const [gap,force]=sample||[.012,0];
-  const lift=Math.max(0,Math.min(1,gap/.012));
-  const r=.023*scale;
-  shadow(.004+lift*.005);
-  disc(x,y,r,gradient(x,y,r,['#676b6b','#333638','#111416']));
-  shadow(0);
-  disc(x,y,.82*r,alloy(x,y));
-  disc(x,y,.68*r,'#171a1b');
-  // The plunger recedes into the collar at contact, exposing its blue seal.
-  disc(x,y,.57*r,ink?'#164bbc':'#676a69');
-  const cap=r*(.39+.14*lift);
-  shadow(lift*.003);
-  disc(x,y,cap,gradient(x,y,cap,['#fffef9','#b5b5af','#7c7e79']));
-  shadow(0);
-  disc(x,y,.56*cap,ink?'#164bbc':'#303334');
-  const load=$('#load');
-  load.textContent=sample&&!drag ? (ink?'Contact':'Lifted')+' · '+force.toFixed(2)+' N' : '';
-  load.dataset.contact=String(ink);
-}
-function block(){
-  const [x,y]=screen(scene.block), s=.1*scale;
-  function square(offset,fill){
-    ctx.fillStyle=fill; ctx.beginPath(); ctx.roundRect(x-s/2,y-s/2+offset,s,s,s*.09); ctx.fill();
-  }
-  shadow(.013); square(s*.07,'#ad3608'); shadow(0);
-  square(0,gradient(x,y,s*.55,['#ff8537','#ff570c','#eb4005']));
-  ctx.strokeStyle='#fff6'; ctx.lineWidth=1.5; ctx.stroke();
-  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)disc(x+i*s*.1,y+j*s*.1,s*.02,'#91290799');
-}
-function paint(){
-  const w=canvas.clientWidth,h=canvas.clientHeight;
-  ctx.fillStyle='#eeede7';ctx.fillRect(0,0,w,h);
-  const step=Math.max(20,scale*.05);
-  ctx.fillStyle='#77726926';
-  for(let x=ox%step;x<w;x+=step)for(let y=oy%step;y<h;y+=step)ctx.fillRect(x,y,1.4,1.4);
-  ctx.lineCap=ctx.lineJoin='round';
-  ctx.beginPath();
-  scene.points.forEach(p=>ctx.lineTo(...screen(p)));
-  ctx.setLineDash([.1,6]);ctx.lineWidth=2.5;ctx.strokeStyle='#545855';ctx.stroke();ctx.setLineDash([]);
-  if(!drag && !rewinding){
-    ctx.beginPath();
-    for(const line of window.runData?.skipped || []){
-      line.forEach((p,i)=>i?ctx.lineTo(...screen(p)):ctx.moveTo(...screen(p)));
-    }
-    ctx.setLineDash([5,5]);ctx.strokeStyle='#af420c';ctx.lineWidth=3;ctx.stroke();ctx.setLineDash([]);
-  }
-  // Include the approach only when it required a bypass.
-  const inkPath=new Path2D(), travel=new Path2D();
-  let touched=!!window.runData?.routedApproach;
-  for(let i=0;i<=index && i<frames.length;i++){
-    const [,,,x,y,ink]=frames[i], p=screen([x,y]);
-    if(ink && frames[i-1]?.[5])inkPath.lineTo(...p);
-    else inkPath.moveTo(...p);
-    if(touched && (!ink || !frames[i-1]?.[5]))travel.lineTo(...p);
-    else travel.moveTo(...p);
-    if(ink)touched=true;
-  }
-  ctx.setLineDash([4,6]);ctx.strokeStyle='#607ea8';ctx.lineWidth=1.8;ctx.stroke(travel);ctx.setLineDash([]);
-  ctx.strokeStyle='#134ac5';ctx.lineWidth=Math.max(3,.005*scale);ctx.stroke(inkPath);
-  block();
-  if(window.runData?.blockedPose && !drag){
-    const [a,b]=window.runData.blockedPose;
-    const x=.4*Math.cos(a), y=.4*Math.sin(a);
-    const joint=screen([x,y]);
-    ctx.save();
-    ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(...joint);
-    ctx.lineTo(...screen([x+.32*Math.cos(a+b),y+.32*Math.sin(a+b)]));
-    ctx.strokeStyle='#ae380e33';ctx.lineWidth=.05*scale;ctx.stroke();
-    ctx.setLineDash([5,5]);ctx.strokeStyle='#8a2609';ctx.lineWidth=2;ctx.stroke();
-    ctx.setLineDash([]);disc(...joint,.026*scale,'#ffefe0');ctx.stroke();
-    ctx.restore();
-  }
-  // Draw the request over the block where ink cannot be deposited.
-  const [bx,by]=screen(scene.block);
-  ctx.save();ctx.beginPath();ctx.rect(bx-scale*.05,by-scale*.05,.1*scale,.1*scale);ctx.clip();
-  ctx.beginPath();scene.points.forEach(p=>ctx.lineTo(...screen(p)));
-  ctx.setLineDash([5,5]);ctx.strokeStyle='white';ctx.lineWidth=3;ctx.stroke();ctx.restore();
-  const [,a,b,x,y]=frames[index]||[0,.6,-1.2,.72*Math.cos(.6),.08*Math.sin(.6)];
-  const base=screen([0,0]), elbow=screen([.4*Math.cos(a),.4*Math.sin(a)]), pen=screen([x,y]);
-  shadow(.013);disc(...base,.071*scale,'#242629');shadow(0);
-  disc(...base,.069*scale,gradient(...base,.069*scale,['#5d605f','#26292a','#16181b']));
-  for(let i=0;i<4;i++){
-    const phi=(i+.5)*Math.PI/2;
-    bolt(ox+scale*.061*Math.cos(phi),oy+scale*.061*Math.sin(phi),.004*scale,phi);
-  }
-  link(base,elbow,.031,.026,.015);
-  link(elbow,pen,.028,.021,.023);
-  joint(base,.052,-a);joint(elbow,.037,-a-b);
-  carriage(pen,window.runData?.physics?.[index],!!frames[index]?.[5]);
-}
-function show(message,bad=false){
-  $('.skip').hidden=!!drag || !window.runData?.skipped?.length;
-  $('.lift').hidden=!!drag || !window.runData?.detours;
-  statusLine.textContent=message;statusLine.className=bad?'bad':'';
-}
-function position(t){
-  while(index>0 && frames[index][0]>t)index--;
-  while(index+1<frames.length && frames[index+1][0]<=t)index++;
-  paint();
-}
-function pause(){
-  running=false;
-  play.textContent=index===frames.length-1?'↻ Replay':'▶ Play';
-}
-window.seek=t=>{position(t);pause()};
-function tick(){
-  if(!running)return;
-  const t=(performance.now()-start)/1000;
-  position(t);
-  if(t>=endTime())pause();
-  else requestAnimationFrame(tick);
-}
-function resume(){
-  start=performance.now()-frames[index][0]*1000;
-  running=true; play.textContent='Ⅱ Pause';tick();
-}
-async function rewind(token){
-  if(!index){rewinding=false;return}
-  rewinding=true;
-  const from=frames[index][0], begin=performance.now();
-  while(index && token===request){
-    await new Promise(requestAnimationFrame);
-    if(token===request)position(from*(1-(performance.now()-begin)/650));
-  }
-  if(token===request)rewinding=false;
-}
-async function submit(){
-  const token=++request;
-  pause();play.disabled=true;stats.textContent='';window.runData=null;
-  show('Planning stroke…');
-  const back=rewind(token);
-  try{
-    const response=await fetch('/trace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(scene)});
-    const data=await response.json();
-    await back;
-    if(token!==request)return;
-    const lifts=(data.frames||[]).filter((f,i)=>i && !f[5] && data.frames[i-1][5]).length;
-    data.routedApproach=data.detours>lifts;
-    window.runData=data;
-    frames=data.frames||[];index=0;resize();
-    if(data.blockedPose)stats.textContent='Dashed outline shows the rejected pose';
-    if(!frames.length){show(data.error||'No safe route found',true);return}
-    stats.textContent='Plan '+data.planMs.toFixed(1)+' ms   ·   MuJoCo '+data.simMs.toFixed(1)+' ms   ·   Motion '+endTime().toFixed(2)+' s';
-    const notes=[];
-    if(data.alternate)notes.push('Alternate elbow route');
-    if(data.detours)notes.push(data.detours===1?'1 pen-up detour':data.detours+' pen-up detours');
-    if(data.skipped?.length)notes.push('Skipped ink marked in orange');
-    show(data.error||notes.join(' · ')||'Draw a stroke or drag the orange block.',!!data.error);
-    play.disabled=false;resume();
-  }catch{
-    await back;
-    if(token===request)show('Could not run simulation. Check the local server and reset.',true);
-  }
-}
-function remember(){
-  historyStack.push(scene);
-  if(historyStack.length>40)historyStack.shift();
-  $('#undo').disabled=false;
-}
-function overBlock([x,y]){
-  return Math.max(Math.abs(x-scene.block[0]),Math.abs(y-scene.block[1]))<=.055;
-}
-canvas.onpointerdown=e=>{
-  if(drag||rewinding||e.button!==0)return;
-  canvas.setPointerCapture(e.pointerId);pause();request++;play.disabled=true;
-  const p=world(e);
-  drag={id:e.pointerId,block:overBlock(p),start:p,old:scene};
-  if(!drag.block)scene={...scene,points:[p]};
-  stats.textContent='';
-  show(drag.block?'Release to test clearance.':'Release to trace.');
-  paint();
-};
-canvas.onpointermove=e=>{
-  const p=world(e);
-  if(!drag){canvas.style.cursor=overBlock(p)?'grab':'crosshair';return}
-  if(e.pointerId!==drag.id)return;
-  if(drag.block){
-    scene={...scene,block:p.map((v,i)=>drag.old.block[i]+v-drag.start[i])};
-  }else{
-    const last=scene.points.at(-1);
-    if(Math.hypot(p[0]-last[0],p[1]-last[1])>.003)scene.points.push(p);
-  }
-  paint();
-};
-canvas.onpointercancel=canvas.onlostpointercapture=e=>{
-  if(!drag||drag.id!==e.pointerId)return;
-  const next=e.type==='pointercancel'?drag.old:scene;
-  scene=drag.old;drag=null;
-  if(next!==scene && next.points.length>1){remember();scene=next}
-  submit();
-};
-play.onclick=async()=>{
-  if(running){pause();return}
-  if(index===frames.length-1){
-    const token=++request;play.disabled=true;
-    await rewind(token);
-    if(token!==request)return;
-    play.disabled=false;
-  }
-  resume();
-};
-$('#detour').onclick=()=>{if(!drag){remember();scene={...example(),block:[.50,-.17]};submit()}};
-$('#challenge').onclick=()=>{if(!drag){remember();scene={...example(),block:[.23,.39]};submit()}};
-$('#reset').onclick=()=>{if(!drag){remember();scene=example();submit()}};
-$('#undo').onclick=()=>{
-  if(drag)return;
-  scene=historyStack.pop();$('#undo').disabled=!historyStack.length;submit();
-};
-onkeydown=e=>{
-  if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||drag)return;
-  const action={' ':'play',d:'detour',b:'challenge',r:'reset',z:'undo'}[e.key.toLowerCase()];
-  if(action){e.preventDefault();$('#'+action).click()}
-};
-onresize=resize;
-resize();submit();
+<h1 id="signature" hidden>Nib</h1>
+<script type="module">
+import('./app.js').catch(error=>{console.error(error); location.replace('/flat')});
 </script>
 </html>

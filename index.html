@@ -7,39 +7,66 @@
 <script type="importmap">{"imports":{"three":"/three.js"}}</script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;overflow:hidden;background:#deddd7;color:#272925;font:13px system-ui,sans-serif}
+:root{--glass:#fbfaf7d9;--line:#1d1e1b14;--ink:#1d1e1b}
+body{margin:0;overflow:hidden;background:#ecebe7;color:var(--ink);font:13px/1.4 ui-sans-serif,-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 canvas{display:block;width:100%;height:100dvh;touch-action:none;cursor:crosshair}
-button{cursor:pointer;color:inherit;font:550 13px system-ui,sans-serif;background:none;border:0;border-radius:12px;padding:10px 12px}
-button:hover:enabled{background:#e6e5df}
-button:disabled{opacity:.35;cursor:default}
-button[aria-pressed=true],#play,#play:hover{background:#252724;color:white}
-#tools,#exit{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));right:20px;background:#fffff8df;box-shadow:0 2px 12px #27231a12;border-radius:50%;height:44px;width:44px;padding:10px}
-#tools:hover,#exit:hover{background:#fff}
-#panel{position:fixed;bottom:78px;right:20px;width:min(340px,calc(100vw - 40px));border:1px solid #fff9;background:#fffef6ee;backdrop-filter:blur(16px);box-shadow:0 8px 30px #2b271b17;border-radius:22px;padding:14px;max-height:calc(100dvh - 100px);overflow:auto}
-nav,.transport,.meta{display:flex;align-items:center;justify-content:space-between;gap:4px}
-nav{margin-bottom:8px}nav button{flex:auto}
-.transport{margin:12px 4px}input{width:74%;accent-color:#363935}
-.meta,time{font:10px ui-monospace,monospace;color:#575956}
-.meta{border-top:1px solid #2527241a;padding:12px 2px 0}
-p{line-height:1.5;margin:4px 4px 12px}
-output{position:fixed;bottom:24px;left:20px;max-width:calc(100vw - 94px);padding:7px 12px;border-radius:14px;background:#fffef6ea;pointer-events:none;opacity:0;transition:opacity .4s}
-output.bad{color:#992a08}output.active{opacity:1}
-body.film #panel,body.film output,body.film #tools,body:not(.film) #exit,body.recording #exit{display:none}
+button{cursor:pointer;color:inherit;font:inherit;font-weight:550;background:none;border:0;border-radius:999px;padding:9px 12px;transition:background .15s,opacity .15s}
+button:hover:enabled{background:#1d1e1b0d}
+button:disabled{opacity:.3;cursor:default}
+button[aria-pressed=true]{background:var(--ink);color:#fff}
+.glass{background:var(--glass);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 0 0 1px var(--line),0 8px 28px #1d1e1b12}
+#dock{position:fixed;left:50%;transform:translateX(-50%);bottom:max(18px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:2px;padding:5px;border-radius:999px}
+#dock svg,#tools svg{width:20px;height:20px;display:block}
+#dock button{padding:9px}
+.ink{width:34px;height:34px;padding:0!important;display:grid;place-items:center}
+.ink::after{content:"";width:14px;height:14px;border-radius:50%;background:var(--c);transition:transform .15s,box-shadow .15s}
+.ink[aria-pressed=true]{background:none!important}
+.ink[aria-pressed=true]::after{transform:scale(1.25);box-shadow:0 0 0 2px var(--glass),0 0 0 3.5px var(--c)}
+.sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+#queue{font:600 11px ui-monospace,monospace;color:#1d1e1b99;min-width:0;padding:0 4px}
+#queue:empty{display:none}
+#tools{width:44px;height:44px;padding:12px!important;display:grid;place-items:center}
+#tools[aria-expanded=true]{background:var(--ink);color:#fff}
+#panel{position:fixed;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 62px);left:50%;transform:translateX(-50%);width:min(360px,calc(100vw - 32px));border-radius:22px;padding:12px;max-height:calc(100dvh - 120px);overflow:auto}
+nav,.transport,.meta{display:flex;align-items:center;justify-content:space-between;gap:2px}
+nav{margin-bottom:6px}nav button{flex:auto}
+.transport{margin:10px 4px}input{width:74%;accent-color:var(--ink)}
+.meta,time{font:10px ui-monospace,monospace;color:#1d1e1b8c}
+.meta{border-top:1px solid var(--line);padding:10px 4px 2px}
+#panel p{margin:4px 6px 10px;color:#1d1e1bb3}
+#play{background:var(--ink);color:#fff}
+output{position:fixed;top:max(18px,env(safe-area-inset-top));left:50%;transform:translate(-50%,-6px);max-width:calc(100vw - 40px);padding:8px 14px;border-radius:999px;pointer-events:none;opacity:0;transition:opacity .35s,transform .35s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+output.active{opacity:1;transform:translate(-50%,0)}
+output.bad{color:#a3290b}
+#hello{position:fixed;left:0;right:0;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 70px);text-align:center;pointer-events:none;color:#1d1e1b80;font-size:15px;letter-spacing:.01em;transition:opacity 1s}
+body.touched #hello{opacity:0}
+#exit{position:fixed;top:18px;right:18px;width:40px;height:40px;padding:0}
+body.film #panel,body.film output,body.film #dock,body.film #hello,body:not(.film) #exit,body.recording #exit{display:none}
 </style>
-<canvas aria-label="Draw on the table. Drag the orange towers. Right drag to orbit."></canvas>
-<button id="tools" aria-label="Controls" aria-expanded="false" aria-controls="panel" title="Controls (C)">
-<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
-</button>
-<section id="panel" hidden>
-<p>Draw a line on the table. Move an orange tower into its path to see the arm lift over it.</p>
+<canvas aria-label="Draw on the table. Drag the orange towers. Right drag or two fingers to orbit, scroll or pinch to zoom."></canvas>
+<p id="hello">Draw anything on the table</p>
+<div id="dock" class="glass" role="toolbar" aria-label="Pen">
+<button class="ink" aria-label="Blue ink" aria-pressed="true" title="Blue (1)"></button>
+<button class="ink" aria-label="Graphite ink" aria-pressed="false" title="Graphite (2)"></button>
+<button class="ink" aria-label="Red ink" aria-pressed="false" title="Red (3)"></button>
+<button class="ink" aria-label="Green ink" aria-pressed="false" title="Green (4)"></button>
+<span class="sep"></span>
+<button id="undo" aria-label="Undo stroke" title="Undo (Z)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+<button id="clear" aria-label="Clear paper" title="Clear paper (Delete)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
+<span id="queue" aria-live="polite"></span>
+<span class="sep"></span>
+<button id="tools" aria-label="More" aria-expanded="false" aria-controls="panel" title="More (C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button>
+</div>
+<section id="panel" class="glass" hidden>
+<p>Draw strokes anywhere within reach. Drag an orange tower into the arm's path and it plans a way over it. Right drag or two fingers to orbit.</p>
 <nav aria-label="View"><button id="draw" aria-pressed="true">Draw</button><button id="orbit" aria-pressed="false">Orbit</button><button id="top">Top view</button></nav>
-<nav aria-label="Examples"><button id="detour">Two lifts</button><button id="challenge">Tight turn</button><button id="watch">Film ↗</button></nav>
-<nav aria-label="Playback"><button id="play" disabled>Play</button><button id="undo" disabled>Undo</button><button id="reset">Reset</button></nav>
+<nav aria-label="Examples"><button id="detour">Two lifts</button><button id="challenge">Tight turn</button><button id="watch">Film</button></nav>
+<nav aria-label="Playback"><button id="play" disabled>Play</button><button id="reset">Start over</button></nav>
 <div class="transport"><input id="time" aria-label="Playback position" type="range" min="0" max="1" step=".001" value="0" disabled><time>0.00 s</time></div>
 <div class="meta"><span id="load"></span><small></small></div>
 </section>
 <output aria-live="polite"></output>
-<button id="exit" aria-label="Exit film">✕</button>
+<button id="exit" class="glass" aria-label="Exit film">✕</button>
 <script type="module">
 import('./app.js').catch(error=>{console.error(error);location.replace('/flat')});
 </script>

@@ -64,49 +64,71 @@ export function makeView(canvas){
   function hit(e){
     point(e);
     const nearest=ray.intersectObjects(towers,true).find(i=>i.point.z>.001);
-    return nearest?{tower:towers.findIndex(t=>t.children.includes(nearest.object)),height:nearest.point.z}:null;
+    if(!nearest)return null;
+    let o=nearest.object;
+    while(o&&!towers.includes(o))o=o.parent;
+    return o?{tower:towers.indexOf(o),height:nearest.point.z}:null;
   }
-  function draw(request,data,index,editing,shot){
-    const f=data?.frames||[], sample=f[index]||[0,.087277713,1.461830386,0,0,false,-1.566542842];
-    orient(shot);
-    pose(sample[1],sample[2],sample[6],data?.physics?.[index]?.[0]??.012,sample[5],sample[8]);
-    towers.forEach((tower,i)=>tower.position.set(...request.blocks[i],0));
-    const k=paper.width/1.8;
-    ctx.setTransform(k,0,0,-k,paper.width/2,paper.height/2);
-    ctx.clearRect(-.9,-.9,1.8,1.8);
-    ctx.lineCap=ctx.lineJoin='round';
-    function line(points,color,width,dash=[]){
-      ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();
-      for(const p of points)ctx.lineTo(...p);
-      ctx.stroke();
+  // Committed ink lives on its own layer so long drawings stay cheap to repaint.
+  const layer=document.createElement('canvas');
+  layer.width=layer.height=paper.width;
+  const lctx=layer.getContext('2d');
+  const k=paper.width/1.8;
+  function line(c,points,color,width,dash=[]){
+    if(points.length<2)return;
+    c.strokeStyle=color;c.lineWidth=width;c.setLineDash(dash);c.beginPath();
+    for(const p of points)c.lineTo(...p);
+    c.stroke();
+  }
+  function frameInk(c,frames,upto,color){
+    let segment=[],down=false;
+    const flush=()=>{if(down)line(c,segment,color,.0046)};
+    for(let i=0;i<=upto&&i<frames.length;i++){
+      const [,,,x,y,ink]=frames[i];
+      if(ink!==down){flush();segment=[];down=ink}
+      segment.push([x,y]);
     }
-    line(shot?request.points.slice(0,Math.ceil(shot.reveal*request.points.length)):request.points,'#53544f',.0024,[.0001,.006]);
-    if(editing){
+    flush();
+  }
+  function setSheet(strokes){
+    lctx.setTransform(1,0,0,1,0,0);lctx.clearRect(0,0,layer.width,layer.height);
+    lctx.setTransform(k,0,0,-k,layer.width/2,layer.height/2);
+    lctx.lineCap=lctx.lineJoin='round';
+    for(const s of strokes)frameInk(lctx,s.frames,Infinity,s.color);
+  }
+  // state: {towers, sample, gap, contact, request, pending, live, editing, shot}
+  function draw(st){
+    const sample=st.sample||[0,.087277713,1.461830386,0,0,false,-1.566542842];
+    orient(st.shot);
+    pose(sample[1],sample[2],sample[6],st.gap??.012,sample[5],sample[8]);
+    towers.forEach((tower,i)=>tower.position.set(...st.towers[i],0));
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,paper.width,paper.height);
+    if(!st.shot)ctx.drawImage(layer,0,0);
+    ctx.setTransform(k,0,0,-k,paper.width/2,paper.height/2);
+    ctx.lineCap=ctx.lineJoin='round';
+    for(const p of st.pending||[])line(ctx,p.points,p.color+'aa',.0022,[.0001,.006]);
+    if(st.request){
+      const pts=st.shot?st.request.points.slice(0,Math.ceil(st.shot.reveal*st.request.points.length)):st.request.points;
+      line(ctx,pts,'#53544f',.0024,[.0001,.006]);
+    }
+    if(st.editing){
       // The visible guide describes radial reach only. IK still checks joint limits.
-      ctx.strokeStyle='#62615b80';ctx.lineWidth=.0016;ctx.setLineDash([.005,.006]);
+      ctx.strokeStyle='#62615b66';ctx.lineWidth=.0014;ctx.setLineDash([.005,.006]);
       for(const radius of [.757,.18]){
         ctx.beginPath();ctx.arc(0,0,radius,0,2*Math.PI);ctx.stroke();
       }
     }
-    if(!editing&&(!shot||shot.reveal===1)){
-      for(const p of data?.skipped||[])line(p,'#d74d12',.0036,[.006,.006]);
-      let segment=[],down=false;
-      function flush(){
-        if(down)line(segment,'#1849bb',.0046);
-
-      }
-      for(let i=0;i<=index&&i<f.length;i++){
-        const [,,,x,y,ink]=f[i];
-        if(ink!==down){flush();segment=[];down=ink}
-        segment.push([x,y]);
-      }
-      flush();
+    const live=st.live;
+    if(live&&(!st.shot||st.shot.reveal===1)){
+      for(const p of live.skipped||[])line(ctx,p,'#d74d12',.0036,[.006,.006]);
+      frameInk(ctx,live.frames,live.index,live.color);
     }
     map.needsUpdate=true;
     renderer.render(scene,camera);
   }
   resize();
-  return {fit,point,hit,draw,resize,
+  return {fit,point,hit,draw,setSheet,resize,
     orbit(dx,dy){az-=dx*.007;tilt=Math.min(1.31,Math.max(0,tilt+dy*.006))},
     zoomBy(factor){zoom=Math.max(.46,Math.min(3,zoom*factor))},
     reset(top=false){az=top?0:.38;tilt=top?0:1.07;zoom=1},

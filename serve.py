@@ -1,5 +1,6 @@
 """Loopback-only Nib demo."""
 import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -49,13 +50,18 @@ class Handler(BaseHTTPRequestHandler):
                 all(type(v) in (float, int) for v in p) for p in [*points, *blocks]
             ):
                 raise ValueError
-            result = spatial.simulate(points, blocks) if self.path == "/spatial" else simulate(points, blocks[0])
+            start = request.get("start")
+            if start is not None and not (isinstance(start, list) and len(start) == 3 and
+                                          all(type(v) in (float, int) for v in start)):
+                raise ValueError
+            result = spatial.simulate(points, blocks, start) if self.path == "/spatial" else simulate(points, blocks[0])
         except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
             return self.reply(b'{"error":"Invalid stroke","frames":[]}', status=400)
         self.reply(json.dumps(result, allow_nan=False).encode())
 
 
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:
-        print("Open http://127.0.0.1:8765/", flush=True)
+    port = int(os.environ.get("PORT", 8765))
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        print(f"Open http://127.0.0.1:{port}/", flush=True)
         server.serve_forever()

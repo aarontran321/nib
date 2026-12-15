@@ -112,3 +112,22 @@ def test_filtered_commands_are_checked_before_simulation(monkeypatch):
     monkeypatch.setattr(np, "convolve", corrupted_filter)
     with pytest.raises(ValueError, match="Transfer blocked"):
         spatial.plan(EIGHT, DETOUR)
+
+
+def test_strokes_chain_from_the_previous_measured_pose():
+    first = spatial.simulate(EIGHT, CLEAR)
+    assert not first["error"]
+    # Next stroke starts where the arm actually stopped, at rest, without a jump.
+    second = spatial.simulate([[.30, .25], [.45, .30], [.55, .15]], CLEAR, first["end"])
+    assert not second["error"], second["error"]
+    np.testing.assert_allclose(second["frames"][0][1:3], first["frames"][-1][1:3], atol=1e-9)
+    assert np.allclose(second["frames"][0][6], first["frames"][-1][6], atol=1e-9)
+    last = np.asarray(first["frames"][-10:])
+    assert np.ptp(last[:, 1:3], axis=0).max() < 2e-3  # settled before handing over
+
+
+def test_start_pose_must_be_valid_and_clear():
+    assert "Invalid" in spatial.simulate(EIGHT, CLEAR, [0, 9, 0])["error"]
+    # A low start pose with a tower right under the pen.
+    low = spatial.ik(.3, -.2)
+    assert "Starting pose blocked" in spatial.simulate(EIGHT, [[.3, -.2], [.12, .4]], low)["error"]

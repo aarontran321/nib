@@ -71,7 +71,7 @@ def sample(points):
         last = p
 
 
-def plan(points, blocks):
+def plan(points, blocks, start=None):
     if not 1 < len(points) <= 2000 or len(blocks)!=2:
         raise ValueError("Draw a continuous stroke")
     if any(len(p)!=2 or not all(isfinite(x) and abs(x)<2 for x in p) for p in [*points,*blocks]):
@@ -80,8 +80,12 @@ def plan(points, blocks):
         raise ValueError("Base blocked · move the tower away")
     if max(abs(a-b) for a,b in zip(*blocks))<.1:
         raise ValueError("Separate the towers")
-    if not clear(HOME,blocks):
-        raise ValueError("Starting pose blocked")
+    start = HOME if start is None else tuple(map(float, start))
+    if len(start) != 3 or not all(isfinite(v) for v in start) or any(
+            not lo <= v <= hi for v, (lo, hi) in zip((*start, -start[1]-start[2]), MODEL.jnt_range)):
+        raise ValueError("Invalid starting pose")
+    if not clear(start,blocks):
+        raise ValueError("Starting pose blocked · move the tower off the arm")
     def overhead(xy):
         r = hypot(*xy)
         scale = max(.34,min(r,.55))/r
@@ -120,7 +124,7 @@ def plan(points, blocks):
     if len(runs)>10:
         raise ValueError("Too many transfers · simplify the stroke")
     route, skipped = [], []
-    prev = HOME
+    prev = start
     cursor = 0
 
     def move(q, down=False, minimum=1, smooth=False):
@@ -154,9 +158,10 @@ def plan(points, blocks):
         skipped.append([p for p,_ in samples[cursor:]])
     move(prev,False,110)
     move(overhead(samples[cursor][0]),smooth=True)
+    move(prev,False,150)  # Settle so the next stroke can start from rest.
     # Include the actual home sample. Odd reflection keeps the centered
     # filter anchored there instead of kicking the velocity feedforward.
-    raw = np.asarray([(*HOME, 0.), *route])
+    raw = np.asarray([(*start, 0.), *route])
     kernel = np.ones(49)/49
     arr = np.stack([np.convolve(np.pad(col, 24, mode="reflect", reflect_type="odd"),
                                 kernel, "valid")[1:] for col in raw.T], axis=1)
@@ -167,16 +172,17 @@ def plan(points, blocks):
     return arr,skipped,len(runs)-1
 
 
-def simulate(points, blocks):
-    start = split = perf_counter()
+def simulate(points, blocks, start=None):
+    t0 = split = perf_counter()
     frames,physics = [],[]
     try:
-        route,skipped,detours = plan(points,blocks)
+        route,skipped,detours = plan(points,blocks,start)
+        start = np.asarray(HOME if start is None else start, float)
         split = perf_counter()
         d = mujoco.MjData(MODEL)
         d.mocap_pos[:,:2] = blocks
-        d.qpos[:3] = HOME
-        d.qpos[3] = -sum(HOME[1:])
+        d.qpos[:3] = start
+        d.qpos[3] = -sum(start[1:])
         mujoco.mj_forward(MODEL,d)
         tip = d.site("tip").xpos
         jac = np.empty((3,MODEL.nv))
@@ -184,7 +190,7 @@ def simulate(points, blocks):
         load = 0.
         gains = np.array([650.,950.,620.])
         damp = np.array([34.,43.,25.])
-        prev = np.array(HOME)
+        prev = np.array(start)
         for i in range(len(route)+1):
             if i:
                 cmd = route[i-1]
@@ -220,6 +226,6 @@ def simulate(points, blocks):
         if not any(f[5] for f in frames):
             raise ValueError("Pen did not reach paper")
         return dict(frames=frames,physics=physics,skipped=skipped,detours=detours,
-                    error="",planMs=(split-start)*1000,simMs=(perf_counter()-split)*1000)
+                    end=[float(v) for v in d.qpos[:3]],error="",planMs=(split-t0)*1000,simMs=(perf_counter()-split)*1000)
     except ValueError as exc:
         return dict(error=str(exc),frames=[],physics=[],skipped=[],detours=0)

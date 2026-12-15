@@ -181,3 +181,41 @@ simulation 142-222 ms. ffprobe: captures/film.mp4 is 480 H.264 frames,
 
 Next priority: a speed control for long queues and a benchmark of freehand
 doodles (completion, skipped length, clearance) across random tower layouts.
+
+## Live physics in the browser
+
+MuJoCo 4.1.0 runs in the page through the official `@mujoco/mujoco` WASM
+build (`sim.js`). The 500 Hz PD controller uses gravity feed-forward from a
+separate nominal model, so payload is unknown to the controller. `planner.js`
+is a line-for-line port of `spatial.plan` that re-plans the rest of a stroke
+mid-motion.
+
+Parity:
+- `test_planner.mjs`: 225/225 checks, worst route difference 4.5e-15.
+- `test_live.mjs`: max joint difference 1.39e-17 rad and 0 ink mismatches
+  against `tools/py_run.py`, at 30–37× real time in Node.
+
+Interaction:
+- Grab spring: 700 N/m, 30 N·s/m, 160 N cap.
+- Tower carry: 900/60/140 N with a righting torque. The route pauses while a
+  tower is carried.
+- Towers are 1.2 kg free bodies in `live.xml`.
+
+Knob evidence (p95 eight error):
+
+| Setting | p95 error |
+|---|---|
+| Default | 0.72 mm |
+| 2 kg payload | 1.4 mm |
+| 3× speed | 2.7 mm |
+| 4× speed | 9.1 mm |
+| 0.12 strength | 28 mm |
+
+Sound (`audio.js`) is Web Audio synthesis from sim events. Contact onsets are
+debounced per geom pair over 80 ms. Tower thuds come from a sudden velocity
+change, because a toppling tower keeps an edge on the floor and never makes a
+fresh contact. One topple went from about 30 full-strength clicks to a hit plus
+a few fading thuds. Measured levels: drawing −27 dBFS RMS, idle silent.
+
+`record.mjs` films the live sim deterministically: 600 frames, 1920×1080,
+the same final state across runs. The old replay `film.js` is removed.

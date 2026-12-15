@@ -27,6 +27,9 @@ output.bad{color:#a23109}
 .transport{display:flex;gap:10px;align-items:center;pointer-events:auto}
 input{width:min(240px,45vw);height:12px;accent-color:#242622;cursor:ew-resize;margin:0}
 small{min-width:140px;text-align:right}
+.identity{display:flex;align-items:center;gap:12px}#watch{pointer-events:auto;font-size:11px;padding:6px 9px;border:1px solid #25272433}
+#exit{position:fixed;right:24px;top:24px;background:#fffdf2de}body:not(.film) #exit,body.recording #exit{display:none}
+@media(max-width:400px){.identity{gap:6px}#watch{padding:5px 6px}}
 #signature{position:fixed;bottom:8%;width:100%;text-align:center;font-size:75px;pointer-events:none}
 body.film header,body.film footer{display:none}
 @media(max-width:620px){
@@ -38,7 +41,7 @@ input{width:30vw}#load{font-size:10px}
 @media(max-height:500px){header{padding:8px 2vw}footer{bottom:6px;gap:4px}button{padding:7px 10px}}
 </style>
 <canvas aria-label="Draw on the table or move the orange block"></canvas>
-<header><div><h1>Nib</h1><span id="load"></span></div>
+<header><div><div class="identity"><h1>Nib</h1><button id="watch" title="Play the short film (F)">▶ Film</button></div><span id="load"></span></div>
 <div class="bar" aria-label="Camera controls">
 <button id="draw" aria-pressed="true" title="Draw on the table">Draw</button>
 <button id="orbit" aria-pressed="false" title="Drag to rotate the camera">Orbit</button>
@@ -55,6 +58,7 @@ input{width:30vw}#load{font-size:10px}
 </nav>
 <div class="transport"><time>0.00 s</time><input id="time" aria-label="Playback position" type="range" min="0" max="1" step=".001" value="0" disabled><small></small></div>
 </footer>
+<button id="exit">Exit film ×</button>
 <h1 id="signature" hidden>Nib</h1>
 <script type="module">
 import('./app.js').catch(error=>{console.error(error); location.replace('/flat')});

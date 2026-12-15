@@ -2,5 +2,10 @@
   "name": "nib",
   "private": true,
   "type": "module",
-  "dependencies": {"three": "0.170.0"}
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "playwright": "1.61.1"
+  }
 }

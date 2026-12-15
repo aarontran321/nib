@@ -21,7 +21,7 @@ export function makeView(canvas){
     renderer.setSize(innerWidth,innerHeight,false);
   }
   function fit(request,frames){
-    let l=-.08,r=.69,b=-.24,t=.43;
+    let l=-.075,r=.65,b=-.215,t=.32;
     function include(x,y,m){
       l=Math.min(l,x-m); r=Math.max(r,x+m); b=Math.min(b,y-m); t=Math.max(t,y+m);
     }
@@ -39,8 +39,9 @@ export function makeView(canvas){
     const center=new T.Vector3((l+r)/2,(b+t)/2,.045);
     const w=(r-l)*Math.abs(Math.cos(angle))+(t-b)*Math.abs(Math.sin(angle));
     const h=((t-b)*Math.abs(Math.cos(angle))+(r-l)*Math.abs(Math.sin(angle)))*Math.cos(pitch)+.15*Math.sin(pitch);
-    const pad=Math.min(.36,185/innerHeight);
-    const span=shot?.span??Math.max(w/(aspect*.93),h/(1-pad))/zoom;
+    const pad=Math.min(.36,160/innerHeight);
+    const span=shot ? shot.span*Math.max(1,16/9/aspect)
+                    : Math.max(w/(aspect*.93),h/(1-pad))/zoom;
     if(shot)center.set(...shot.center);
     camera.up.set(-Math.sin(angle)*Math.cos(pitch),Math.cos(angle)*Math.cos(pitch),Math.sin(pitch));
     if(!shot)center.addScaledVector(camera.up,-span*.035);
@@ -69,11 +70,18 @@ export function makeView(canvas){
     ctx.lineCap=ctx.lineJoin='round';
     function line(points,color,width,dash=[]){
       ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();
-      for(const p of points)if(p)ctx.lineTo(...p);else ctx.moveTo(0,0);
+      for(const p of points)ctx.lineTo(...p);
       ctx.stroke();
     }
-    line(request.points,'#53544f',.0024,[.0001,.006]);
-    if(!editing){
+    line(shot?request.points.slice(0,Math.ceil(shot.reveal*request.points.length)):request.points,'#53544f',.0024,[.0001,.006]);
+    if(editing){
+      // The visible guide describes radial reach only. IK still checks joint limits.
+      ctx.strokeStyle='#62615b80';ctx.lineWidth=.0016;ctx.setLineDash([.005,.006]);
+      for(const radius of [.72,Math.sqrt(.4**2+.32**2+2*.4*.32*Math.cos(2.8))]){
+        ctx.beginPath();ctx.arc(0,0,radius,0,2*Math.PI);ctx.stroke();
+      }
+    }
+    if(!editing&&(!shot||shot.reveal===1)){
       for(const p of data?.skipped||[])line(p,'#d74d12',.0036,[.006,.006]);
       let segment=[],down=false,touched=data?.routedApproach;
       function flush(){

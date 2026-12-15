@@ -75,3 +75,13 @@ Orbit with the Orbit tool, Shift-drag or right drag. Scroll to zoom. T switches
 between studio and overhead views. The timeline scrubs the recorded run.
 The browser loads local assets only. Without WebGL2 or the installed Three.js
 package, the original overhead renderer is available at `/flat`.
+
+## Short film and browser regression
+
+F starts the 13-second detour film. Escape exits back to the previous
+drawing and playhead. While the server is running, `node test_studio.mjs`
+uses installed Chrome to exercise the desktop and phone-sized views.
+Run `node record.mjs --stills` for a shot check or `node record.mjs`
+to capture a silent 1920 × 1080 H.264 movie at 30 fps. Install FFmpeg on
+the machine before recording. The output is `captures/nib.mp4` and stays
+out of git. The shot timings follow the D preset.

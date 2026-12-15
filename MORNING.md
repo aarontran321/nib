@@ -1,30 +1,47 @@
-# Trace Arm · physical pen contact
+# Nib
+
+Watch `captures/nib.mp4` first. The silent 13-second film opens on the
+requested stroke, cuts to the tip at touchdown and shows the two lifts.
+The camera is choreographed. The joint positions, pen contact and ink are
+from a single MuJoCo simulation. The MP4 stays local.
+
+## Try it
 
 From `/Users/aarontran/trace-arm`, run `.venv/bin/python serve.py` and open
-http://127.0.0.1:8765/. Ctrl-C stops the server. The new silent 1080p replay
-is local at `captures/physical.mp4`.
+http://127.0.0.1:8765/. If already running, open the link directly.
+A fresh checkout also needs the Python environment and `npm ci --ignore-scripts`
+as described in README.md.
 
-1. Watch the default figure eight, then press D. The block covers the request.
-   The arm makes two pen-up transfers and resumes drawing. Blue is measured
-   ink, pale blue dashes show lifted travel and orange dashes mark skipped ink.
-   White dashes keep the request visible over the block.
-2. Press B. The original elbow route is obstructed. The arm takes the other
-   elbow configuration and draws the full stroke. Space pauses or replays.
-3. Drag the square onto the base. The planner refuses to start. Z undoes
-   the change and R restores the original example.
+1. Draw a loop to the right of the base. Release to run it. The dotted line
+   is your request and the solid blue trail is measured pen contact.
+2. Drag the orange cube over the line or press D. On the preset the pen
+   lifts twice. Orange dashes mark skipped ink. Blue dashes show transfers.
+3. Press B to see the arm use the opposite elbow configuration. Drag in
+   Orbit mode to inspect the pen, then T for an overhead drawing view.
+4. Move the cube onto the base. The planner refuses the blocked start.
+   Z undoes an edit and R resets the scene. Space pauses or replays.
+5. F opens the film without replacing your drawing. Escape returns to it.
 
-Run `.venv/bin/python -m pytest -q` for the 26 tests. Chrome checks covered
-both presets, dragging, undo, reset, drawing and unreachable input. The
-square is checked by the planner and by MuJoCo. The top-left readout shows
-simulated normal force. The nib settles at about 0.88 N and retracts between
-runs. No hardware measurements were used to calibrate the model. Search is bounded and can miss narrow
-paths. A failed clearance check prevents playback. The planner chooses one
-elbow branch per stroke and may skip more ink than a global optimum.
+## Engineering notes
 
-## Draft posts
+The browser projects pointer rays onto the paper. The planner compares
+two continuous elbow branches and uses bounded joint-space A* between
+drawable runs. The 500 Hz simulation drives two hinges and a vertical
+pen actuator. Its normal load settles near 0.88 N. The planner also checks
+the wider visual housings. The physics model still uses capsule links.
 
-1. My drawing robot used to switch ink on in software. Now a simulated pen has to press against the table. In the figure eight it settles near 0.88 N, lifts twice around the block and keeps drawing.
+Run `.venv/bin/python -m pytest -q` for the 28 tests. With the local server
+and Chrome running on the machine, `node test_studio.mjs` checks the main
+interactions. Recreate the film with `node record.mjs` and FFmpeg.
 
-2. The tricky case was a clear pen path with a blocked elbow. Trace Arm now tries both elbow configurations. On this example the second one drew the entire figure eight.
+This is a simulated instrument with illustrative parameters. It accepts
+one continuous stroke at a time. The search can miss narrow passages and
+the radial guide cannot guarantee that the elbow can reach every pose.
 
-3. One failure case is easy to reproduce. Put the block on the base. The arm can’t even start safely, so the demo stops before playback. The simulation checks both links along the route.
+## Three draft posts
+
+1. I built Nib, a robot you can draw with. Sketch a path on the table, then drag the orange cube into it. The dotted line shows what you asked for. The blue line shows where the simulated pen touched the paper.
+
+2. The pen had room, but the elbow didn’t. On this figure eight the robot can reach the entire drawing by bending its elbow the other way. Try the Elbow button to see the difference.
+
+3. An early version of the simulated pen bounced hundreds of times in a single stroke. Separating normal contact from sliding drag gave me one clean touchdown. Now I can watch it lift twice to get around the block.

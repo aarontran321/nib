@@ -11,7 +11,7 @@ THREE = ROOT / "node_modules/three"
 FILES = {"/": ROOT / "index.html", "/flat": ROOT / "flat.html",
          "/three.js": THREE / "build/three.module.js",
          "/RoundedBoxGeometry.js": THREE / "examples/jsm/geometries/RoundedBoxGeometry.js",
-         **{"/"+name: ROOT / name for name in ("app.js", "view.js", "machine.js", "studio.js")}}
+         **{"/"+name: ROOT / name for name in ("app.js", "film.js", "view.js", "machine.js", "studio.js")}}
 
 
 class Handler(BaseHTTPRequestHandler):

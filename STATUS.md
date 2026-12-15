@@ -92,3 +92,15 @@ maximum width everywhere lost a valid ink run in the detour regression.
 Tapered bounds restored it. The two new tests and all 26 previous tests
 pass via `.venv/bin/python -m pytest -q`. D now runs 8.932 s with two lifts.
 The dynamics still use the simpler capsule inertia and collision proxies.
+
+## Film and interactive QA
+
+The first film framing nearly cropped the elbow. Widened that shot and
+recorded the updated housing-aware trajectory. ffprobe verified 390 frames,
+1920 × 1080, 13 seconds and a single H.264 stream in captures/nib.mp4.
+The in-app film restores the previous drawing and uses a wider field in
+portrait. Added radial guides during drawing. Ran node test_studio.mjs
+against the live server, including orbit, block drag, mobile endpoint error
+below 4 mm, film exit and invalid input. The resize test waits for the new
+canvas dimensions before projecting points. All 28 Python tests passed.
+Next priority is measuring freehand tracking error across stroke speeds.

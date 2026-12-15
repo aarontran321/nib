@@ -4,4 +4,4 @@ Draft for the first working build. Verify every claim against the recording befo
 
 2/3 The tricky part is checking the whole arm between poses. Two perfectly good poses can still send the elbow straight through a block on the way from one to the other.
 
-3/3 The dotted line is what I asked for. The solid line is where the simulated pen actually went. I’m building Trace Arm so you can move one obstacle and see exactly where those lines stop matching.
+3/3 The dotted line is what I asked for. The solid line is where the simulated pen actually went. I’m building Nib so you can move one obstacle and see exactly where those lines stop matching.

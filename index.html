@@ -5,38 +5,52 @@
 <title>Trace Arm</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#eae8e1;color:#292d30;font:15px system-ui,sans-serif}
+body{margin:0;background:#eeede7;color:#272b2c;font:14px system-ui,sans-serif}
 canvas{display:block;width:100%;height:100dvh;cursor:crosshair;touch-action:none}
 header,footer{position:fixed;left:0;right:0;pointer-events:none;display:flex;align-items:center}
-header{top:0;justify-content:space-between;padding:28px 4vw}
-h1{font-size:24px;letter-spacing:-1.2px;margin:0}
-aside{display:flex;gap:22px;font-size:13px}
-aside span{display:flex;align-items:center;gap:8px}
-aside span:before{content:"";width:30px;border-top:3px dotted #626663}
-aside span+span:before{border-top:4px solid #134ac5}
-footer{bottom:24px;flex-direction:column;gap:11px}
-nav{display:flex;gap:3px;padding:6px;background:#fffefa;border:1px solid #fff;border-radius:18px;pointer-events:auto;box-shadow:0 5px 18px #3128151a,0 1px 3px #31281522}
-button{font:600 14px system-ui;color:inherit;border:0;border-radius:12px;background:transparent;cursor:pointer;padding:12px 17px}
-button:hover{background:#efeee9}
-button:disabled{opacity:.4;cursor:default}
-#play{background:#26292b;color:white;min-width:110px}
-#play:hover{background:#414648}
-#challenge{color:#a6390a}
-output{text-align:center;font-size:14px;font-weight:500;background:#eeece6e8;padding:4px 10px;border-radius:8px;max-width:95vw}
-output.bad{background:#fff2e5;color:#9e3100}
-small{font:12px ui-monospace,monospace;color:#565a58;text-align:center}
-@media(max-width:580px){
-header{padding:18px 5vw}h1{font-size:21px}aside{flex-direction:column;gap:3px;font-size:11px}
-button{padding:11px 8px;font-size:12px}#play{min-width:74px}footer{bottom:14px;gap:7px}
-small{font-size:10px}output{font-size:13px}}
+header{top:0;justify-content:space-between;padding:24px 3.5vw}
+h1{font-size:21px;letter-spacing:-1px;margin:0;font-weight:650}
+aside{display:flex;gap:18px;font-size:12px;color:#484b48}
+aside span{display:flex;align-items:center;gap:7px}
+aside span:before{content:"";width:24px;border-top:2px dotted #626663}
+aside .ink:before{border-top:3px solid #134ac5}
+aside .skip:before{border-top:2px dashed #af420c}
+aside .lift:before{border-top:2px dashed #607ea8}
+[hidden]{display:none}
+footer{bottom:22px;flex-direction:column;gap:10px}
+nav{display:flex;gap:2px;padding:5px;background:#fdfcf7;border-radius:32px;pointer-events:auto;box-shadow:0 2px 8px #31281512,0 0 0 1px #3128150d}
+button{font:550 13px system-ui;color:inherit;border:0;border-radius:24px;background:transparent;cursor:pointer;padding:11px 16px}
+button:hover:enabled{background:#efeee9}
+button:disabled{opacity:.38;cursor:default}
+#play{background:#26292b;color:white;min-width:98px}
+#play:hover:enabled{background:#414648}
+output{text-align:center;font-size:13px;font-weight:500;max-width:94vw}
+output.bad{color:#9e3100}
+small{font:11px ui-monospace,monospace;color:#686b66;text-align:center;min-height:14px}
+@media(max-width:600px){
+header{padding:16px 4vw}h1{font-size:19px}aside{display:grid;grid-template-columns:auto auto;gap:4px 10px;font-size:11px}
+aside span:before{width:14px}
+button{padding:12px clamp(6px,2.3vw,13px);font-size:12px}#play{min-width:72px}
+footer{bottom:max(10px,env(safe-area-inset-bottom));gap:8px}
+small{font-size:clamp(8px,2.5vw,10px)}output{font-size:12px}}
+@media(max-height:500px){
+header{padding:8px 3vw}footer{gap:3px;bottom:6px}
+nav{padding:3px}button{padding:7px 11px}output{font-size:12px}}
 </style>
 <canvas aria-label="Draw a stroke or drag the orange block"></canvas>
-<header><h1>Trace Arm</h1><aside><span>Requested</span><span>Measured</span></aside></header>
+<header>
+  <h1>Trace Arm</h1>
+  <aside>
+    <span>Requested</span><span class="ink">Measured</span>
+    <span class="skip" hidden>Skipped</span><span class="lift" hidden>Pen up</span>
+  </aside>
+</header>
 <footer>
 <output aria-live="polite"></output>
-<nav>
+<nav aria-label="Playback and examples">
 <button id="play" title="Play or pause (Space)">Play</button>
-<button id="challenge" title="Place the block in the elbow path (B)">Elbow test</button>
+<button id="detour" title="Try a detour around the block (D)">Detour</button>
+<button id="challenge" title="Place the block in the elbow path (B)">Elbow</button>
 <button id="undo" title="Undo (Z)" disabled>Undo</button>
 <button id="reset" title="Reset example (R)">Reset</button>
 </nav>
@@ -61,8 +75,22 @@ function resize(){
   const w=canvas.clientWidth, h=canvas.clientHeight, d=devicePixelRatio;
   canvas.width=w*d; canvas.height=h*d;
   ctx.setTransform(d,0,0,d,0,0);
-  scale=Math.min(w/.90,Math.max(h-190,h*.52)/.73);
-  ox=w/2-.316*scale; oy=h/2-38+.108*scale;
+  // Include both links throughout any bypass, even on narrow screens.
+  let left=-.085, right=.718, top=.454, bottom=-.253;
+  function include(x,y,pad){
+    left=Math.min(left,x-pad); right=Math.max(right,x+pad);
+    top=Math.max(top,y+pad); bottom=Math.min(bottom,y-pad);
+  }
+  include(...scene.block,.06);
+  for(const point of scene.points)include(...point,.012);
+  for(const [,a,,x,y] of frames){
+    include(.4*Math.cos(a),.4*Math.sin(a),.05);
+    include(x,y,.033);
+  }
+  const head=h<=500?40:72, foot=h<=500?90:148;
+  scale=Math.min(w*.94/(right-left),Math.max(h-head-foot,h*.42)/(top-bottom));
+  ox=(w-(left+right)*scale)/2;
+  oy=(h+head-foot+(top+bottom)*scale)/2;
   paint();
 }
 function disc(x,y,r,fill){
@@ -117,21 +145,34 @@ function block(){
 }
 function paint(){
   const w=canvas.clientWidth,h=canvas.clientHeight;
-  ctx.fillStyle='#eae8e1';ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='#eeede7';ctx.fillRect(0,0,w,h);
   const step=Math.max(20,scale*.05);
-  ctx.fillStyle='#77726940';
+  ctx.fillStyle='#77726926';
   for(let x=ox%step;x<w;x+=step)for(let y=oy%step;y<h;y+=step)ctx.fillRect(x,y,1.4,1.4);
   ctx.lineCap=ctx.lineJoin='round';
   ctx.beginPath();
   scene.points.forEach(p=>ctx.lineTo(...screen(p)));
   ctx.setLineDash([.1,6]);ctx.lineWidth=2.5;ctx.strokeStyle='#545855';ctx.stroke();ctx.setLineDash([]);
-  ctx.beginPath();
-  for(let i=0;i<=index && i<frames.length;i++){
-    const [,,,x,y,ink]=frames[i];
-    if(ink && frames[i-1]?.[5])ctx.lineTo(...screen([x,y]));
-    else ctx.moveTo(...screen([x,y]));
+  if(!drag && !rewinding){
+    ctx.beginPath();
+    for(const line of window.runData?.skipped || []){
+      line.forEach((p,i)=>i?ctx.lineTo(...screen(p)):ctx.moveTo(...screen(p)));
+    }
+    ctx.setLineDash([5,5]);ctx.strokeStyle='#af420c';ctx.lineWidth=3;ctx.stroke();ctx.setLineDash([]);
   }
-  ctx.strokeStyle='#134ac5';ctx.lineWidth=Math.max(3,.005*scale);ctx.stroke();
+  // Include the approach only when it required a bypass.
+  const inkPath=new Path2D(), travel=new Path2D();
+  let touched=!!window.runData?.routedApproach;
+  for(let i=0;i<=index && i<frames.length;i++){
+    const [,,,x,y,ink]=frames[i], p=screen([x,y]);
+    if(ink && frames[i-1]?.[5])inkPath.lineTo(...p);
+    else inkPath.moveTo(...p);
+    if(touched && (!ink || !frames[i-1]?.[5]))travel.lineTo(...p);
+    else travel.moveTo(...p);
+    if(ink)touched=true;
+  }
+  ctx.setLineDash([4,6]);ctx.strokeStyle='#607ea8';ctx.lineWidth=1.8;ctx.stroke(travel);ctx.setLineDash([]);
+  ctx.strokeStyle='#134ac5';ctx.lineWidth=Math.max(3,.005*scale);ctx.stroke(inkPath);
   block();
   if(window.runData?.blockedPose && !drag){
     const [a,b]=window.runData.blockedPose;
@@ -159,6 +200,8 @@ function paint(){
   disc(...pen,.007*scale,frames[index]?.[5]?'#134ac5':'#535655');
 }
 function show(message,bad=false){
+  $('.skip').hidden=!!drag || !window.runData?.skipped?.length;
+  $('.lift').hidden=!!drag || !window.runData?.detours;
   statusLine.textContent=message;statusLine.className=bad?'bad':'';
 }
 function position(t){
@@ -202,12 +245,18 @@ async function submit(){
     const data=await response.json();
     await back;
     if(token!==request)return;
+    const lifts=(data.frames||[]).filter((f,i)=>i && !f[5] && data.frames[i-1][5]).length;
+    data.routedApproach=data.detours>lifts;
     window.runData=data;
-    frames=data.frames||[];index=0;paint();
+    frames=data.frames||[];index=0;resize();
     if(data.blockedPose)stats.textContent='Dashed outline shows the rejected pose';
     if(!frames.length){show(data.error||'No safe route found',true);return}
     stats.textContent='Plan '+data.planMs.toFixed(1)+' ms   ·   MuJoCo '+data.simMs.toFixed(1)+' ms   ·   Motion '+endTime().toFixed(2)+' s';
-    show(data.error||'Draw a new stroke or drag the orange block.',!!data.error);
+    const notes=[];
+    if(data.alternate)notes.push('Alternate elbow route');
+    if(data.detours)notes.push(data.detours===1?'1 pen-up detour':data.detours+' pen-up detours');
+    if(data.skipped?.length)notes.push('Skipped ink marked in orange');
+    show(data.error||notes.join(' · ')||'Draw a stroke or drag the orange block.',!!data.error);
     play.disabled=false;resume();
   }catch{
     await back;
@@ -261,6 +310,7 @@ play.onclick=async()=>{
   }
   resume();
 };
+$('#detour').onclick=()=>{if(!drag){remember();scene={...example(),block:[.50,-.17]};submit()}};
 $('#challenge').onclick=()=>{if(!drag){remember();scene={...example(),block:[.23,.39]};submit()}};
 $('#reset').onclick=()=>{if(!drag){remember();scene=example();submit()}};
 $('#undo').onclick=()=>{
@@ -269,7 +319,7 @@ $('#undo').onclick=()=>{
 };
 onkeydown=e=>{
   if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||drag)return;
-  const action={' ':'play',b:'challenge',r:'reset',z:'undo'}[e.key.toLowerCase()];
+  const action={' ':'play',d:'detour',b:'challenge',r:'reset',z:'undo'}[e.key.toLowerCase()];
   if(action){e.preventDefault();$('#'+action).click()}
 };
 onresize=resize;

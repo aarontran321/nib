@@ -36,3 +36,17 @@ The planner compares two continuous branches by skipped length. Pen-up A*
 uses a 0.06 rad grid and a 4,500-node budget per transfer. It can miss narrow
 routes. A failed reference or measured clearance check still stops playback.
 Next step is checking the presentation of lifted travel and skipped ink.
+
+## Minimal canvas and replay
+
+Chrome at 1920 × 1080 and 360 × 740 showed the requested stroke, measured
+ink, skipped sections and lifted travel. D produced two bypasses in 8.54
+simulated seconds. B finished in 8.616 seconds without a gap. Dragging the
+square to the D position reproduced the bypasses. Undo, reset, a custom
+stroke and unreachable input passed. The viewport now includes the request,
+block and measured elbow sweep. Repeated the browser checks and all 22 tests.
+Local captures/detour.mp4 samples the D run at 30 fps. ffprobe confirmed one
+H.264 stream, 1920 × 1080, 270 frames, 9 seconds. See MORNING.md for steps.
+
+Next priority is a fixed suite of obstacle placements measuring missed stroke
+length, minimum clearance and search time before changing the routing policy.

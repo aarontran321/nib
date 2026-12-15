@@ -126,11 +126,13 @@ async function simulate(stroke){
 async function run(stroke,{replay=false}={}){
   const token=++request;
   pause();busy=true;refreshButtons();window.runData=null;
-  show(queue.length?'Planning · '+(queue.length+1)+' strokes waiting':'Planning…');
+  // Most plans take a few hundred ms; only mention planning if it drags on.
+  const waiting=queue.length;
+  const slow=setTimeout(()=>token===request&&busy&&show(waiting?'Planning · '+(waiting+1)+' strokes waiting':'Planning…'),450);
   try{
     const [result]=await Promise.all([simulate(stroke),replay?rewind(token):null]);
     if(token!==request)return;
-    window.runData=result;busy=false;
+    clearTimeout(slow);window.runData=result;busy=false;
     if(!result.frames.length){
       if(replay&&live){
         // The arm was rewound to this stroke's start; it stays there.

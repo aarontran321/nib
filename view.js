@@ -19,7 +19,10 @@ export function makeView(canvas){
   const sheet=new T.Mesh(new T.PlaneGeometry(1.8,1.8),
     new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}));
   sheet.position.z=.00035; scene.add(sheet);
-  let bounds,az=.38,tilt=1.07,zoom=1;
+  let bounds,az=null,tilt=1.07,zoom=1,overhead=false;
+  // Until the user orbits, portrait screens look along the arm's reach so the
+  // workspace's long axis runs up the screen.
+  const autoAz=()=>innerWidth/innerHeight<.85?(overhead?-Math.PI/2:-.6):(overhead?0:.38);
   function resize(){
     renderer.setPixelRatio(Math.min(devicePixelRatio,2));
     renderer.setSize(innerWidth,innerHeight,false);
@@ -38,14 +41,14 @@ export function makeView(canvas){
   }
   function orient(shot){
     const aspect=innerWidth/innerHeight,{l,r,b,t}=bounds;
-    const angle=shot?.az??az, pitch=shot?.tilt??tilt;
+    const angle=shot?.az??az??autoAz(), pitch=shot?.tilt??tilt;
     const v=new T.Vector3(Math.sin(angle)*Math.sin(pitch),-Math.cos(angle)*Math.sin(pitch),Math.cos(pitch));
     const center=new T.Vector3((l+r)/2,(b+t)/2,.245*Math.sin(pitch));
     const w=(r-l)*Math.abs(Math.cos(angle))+(t-b)*Math.abs(Math.sin(angle));
     const h=((t-b)*Math.abs(Math.cos(angle))+(r-l)*Math.abs(Math.sin(angle)))*Math.cos(pitch)+.67*Math.sin(pitch);
     const pad=Math.min(.14,48/innerHeight);
     const span=shot ? shot.span*Math.max(1,16/9/aspect)
-                    : Math.max(w/(aspect*.88),h/(1-pad))/zoom;
+                    : Math.max(w/(aspect*.88),h/(1-pad))/zoom/(aspect<.85&&!overhead?1.15:1);
     if(shot)center.set(...shot.center);
     camera.up.set(-Math.sin(angle)*Math.cos(pitch),Math.cos(angle)*Math.cos(pitch),Math.sin(pitch));
     if(!shot)center.addScaledVector(camera.up,-span*.035*Math.sin(pitch));
@@ -129,9 +132,9 @@ export function makeView(canvas){
   }
   resize();
   return {fit,point,hit,draw,setSheet,resize,
-    orbit(dx,dy){az-=dx*.007;tilt=Math.min(1.31,Math.max(0,tilt+dy*.006))},
+    orbit(dx,dy){az=(az??autoAz())-dx*.007;tilt=Math.min(1.31,Math.max(0,tilt+dy*.006))},
     zoomBy(factor){zoom=Math.max(.46,Math.min(3,zoom*factor))},
-    reset(top=false){az=top?0:.38;tilt=top?0:1.07;zoom=1},
+    reset(top=false){overhead=top;az=null;tilt=top?0:1.07;zoom=1},
     screen(x,y,z=0){
       const p=new T.Vector3(x,y,z).project(camera);
       return [(1+p.x)*innerWidth/2,(1-p.y)*innerHeight/2];

@@ -191,7 +191,8 @@ export function makeMachine(scene) {
   axle(upper, 37, 33.5, 4, graphite);
   sculpt(upper, (x, y, z) => {
     const d = slab(taper(x, z, 34, 30, 400), y, 32, 11);
-    return smax(d, -fork(x, y, z, 322, 20.5, 371, 15), 3);
+    // The slot runs back far enough for the full 159° MuJoCo elbow range.
+    return smax(d, -fork(x, y, z, 240, 20.5, 371, 15), 3);
   }, [-38, -34, -38], [434, 34, 38], 2, shell);
 
   // ---- Forearm: slimmer shell, same language, forked around the wrist.

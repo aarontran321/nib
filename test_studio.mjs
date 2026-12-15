@@ -10,6 +10,13 @@ try{
   const page=await browser.newPage({viewport:{width:1280,height:800}});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{
+    localStorage.setItem('muted','0'); // Old opt-in must not enable sound on load.
+    window.audioContexts=0;
+    window.AudioContext=class extends AudioContext {
+      constructor(...args){super(...args);window.audioContexts++}
+    };
+  });
   await page.goto(URL);
   await page.waitForFunction(()=>window.app);
   await page.evaluate(()=>app.pause());
@@ -27,6 +34,18 @@ try{
     await page.mouse.up();
   }
   const EIGHT=Array.from({length:181},(_,i)=>[.455+.17*Math.sin(i*Math.PI/90),-.075+.125*Math.sin(i*Math.PI/45)]);
+
+  // Ordinary interaction stays silent until the user explicitly enables sound.
+  const sound=page.locator('#sound');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(2,2);
+  assert.equal(await sound.getAttribute('aria-pressed'),'false');
+  assert.equal(await page.evaluate(()=>window.audioContexts),0);
+  await sound.click();
+  assert.equal(await sound.getAttribute('aria-pressed'),'true');
+  assert.equal(await page.evaluate(()=>window.audioContexts),1);
+  await page.keyboard.press('m');
+  assert.equal(await sound.getAttribute('aria-pressed'),'false');
 
   // The opening figure eight is drawn live and lands on the request.
   let s=await settle();

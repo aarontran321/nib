@@ -6,7 +6,7 @@
 
 const TAU = 0.045;                  // s, glide time constant for continuous sounds
 const CEIL = 0.88;                  // soft-clip ceiling, ≈ -1.1 dBFS
-const VOLUME = 0.7;                 // conservative master level
+const VOLUME = 0.035;               // quiet even when explicitly enabled
 const HUM_HZ = [58, 46, 74];        // gearbox base pitch per joint: yaw, shoulder, elbow
 const HUM_PER_RAD = [34, 26, 42];   // Hz per rad/s: motors spin up with the joint
 const HUM_LVL = [0.05, 0.06, 0.045];

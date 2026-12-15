@@ -1,66 +1,54 @@
-# Morning handoff
+# Nib morning handoff
 
-The big change overnight: **the physics now runs live in your browser**, so
-you can touch it. Before, a server ran MuJoCo and the page replayed a
-recording. Now DeepMind's official MuJoCo WebAssembly build steps the arm at
-500 Hz in the page. You can shove the arm while it draws, carry the towers
-around, and knock them over.
+Start with the live 3D table. The local movie is `captures/live.mp4`.
+The silent 1080p H.264 file runs 20.000 seconds at 30 fps (600 frames).
+The camera and hand movements are scripted. Browser MuJoCo produces the
+motion and the ink from simulated pen contact.
 
-Watch `captures/live.mp4` (20 s, 1080p, silent). It shows a figure eight, a
-shove at the elbow (the ink wobbles where it was hit), a tower carried onto a
-fresh line (the arm re-plans around it), and the wrist sweeping a tower over.
-
-## Try it
+## Launch
 
 ```sh
-cd /Users/aarontran/trace-arm && git pull --ff-only
+cd /Users/aarontran/trace-arm
 .venv/bin/python serve.py
 ```
 
-Open http://127.0.0.1:8765/. Turn the sound on: every click and thud is
-driven by a real contact in the sim.
+Open http://127.0.0.1:8765/ in Chrome with WebGL 2. If the server is
+already running, open that address directly. Reload to replay the opening.
 
-1. **Draw** something. Ink appears only where the simulated nib actually
-   presses the paper.
-2. **Grab the arm mid-stroke** and pull it. It fights back within its real
-   motor limits, and the ink records the disturbance. The faint ghost is
-   where the arm *wants* to be.
-3. **Pick up an orange tower** and drop it on your line. The arm waits while
-   you hold it, then re-plans the rest of the stroke around it.
-4. **Knock a tower over**: drag the arm through it.
-5. Open the sliders. Push speed to 4× or strength down to 0.12, and watch the
-   drawing fall apart.
-6. Failure case: draw right next to the base. It's unreachable, so the arm
-   refuses with a reason and doesn't fake it.
+## Demo
 
-## Evidence
+1. Pull the elbow while the figure eight is drawing. The blue ghost shows
+   the controller target. When the nib loses contact, the ink stops.
+2. Draw a long diagonal. Carry a tower onto the unfinished part and release
+   it. The route pauses during the carry. Orange dashes mark skipped ink
+   during execution. Drag the wrist across the other tower to tip it.
+3. For a failure case, draw a short stroke entirely inside the dead zone
+   next to the base. The planner reports it as unreachable. This refusal
+   was tested separately and is outside the movie.
 
-p95 ink error on the figure eight, measured from the nib contact:
+## Verification
 
-| Setting | p95 error |
-|---|---|
-| Default | 0.72 mm |
-| Payload 2 kg | 1.4 mm |
-| Speed 3× | 2.7 mm |
-| Speed 4× | 9.1 mm |
-| Strength 0.12 | 28 mm |
+All 48 Python tests and 225 planner checks passed. Across two reference
+runs, browser and Python MuJoCo had zero ink mismatches and a maximum joint
+difference of 1.39e-17 rad. Chrome passed drawing, queue, undo, reset, shove,
+tower carry, skipped-ink messaging, knock-over, physics settings, mobile,
+unreachable input, distant towers and hand-drawn ink.
 
-The browser sim matches the Python MuJoCo reference to 1.4e-17 rad, with
-identical ink. The JS planner matches Python to 4.5e-15 and runs in about
-5 ms, against 60 ms for Python. All 48 Python tests, 225 planner checks and
-the Chrome suite pass.
+Median JS planning took 3.5 ms for the clear eight and 5.7 ms with a
+detour. Those times exclude execution. The two runs compared 755 and 1,311
+frames respectively, including contact transitions.
 
 ## Limits
 
-The parameters are uncalibrated. Grab and carry use spring "hands", not real
-grippers. Carry hovers the tower and compensates for its weight. Ink already
-on the paper isn't re-planned. Sounds are synthesized from contact events,
-not from acoustics. Large queues still run in real time.
+The model is uncalibrated. Spring forces simulate hands. The overhead
+planner can miss feasible paths and leaves earlier ink alone. The film
+shows a shove and tower interactions. The separate planar experiment at
+`/flat` demonstrates an elbow constraint with a clear pen path.
 
 ## Three draft posts
 
-1. You can shove this robot arm while it draws. MuJoCo runs live in the browser at 500 Hz, so the wobble in the ink is a real physics disturbance and not an animation.
+1/3 I asked a simulated robot arm to draw a figure eight, then pulled its elbow mid-stroke. Watch the blue ghost keep following the plan while the pen lifts off the paper. The gap in the ink stays.
 
-2. Drop a tower on the line and the arm waits, then re-plans the rest of the stroke from wherever it actually is. Knock the tower over and it falls like a 1.2 kg block, because it is one.
+2/3 The orange tower lands on the second line. Nib pauses while I move it, then plans the remaining stroke from the arm’s current pose. The pen lifts over the blocked section and leaves a gap in red.
 
-3. Turn the motor strength down and the drawing sags: 0.7 mm error at default, 28 mm when weak. Every sound is a real contact in the sim. No canned animation anywhere.
+3/3 Watch the far tower when I pull the wrist sideways. It tips over and stays down. Both towers are free bodies in MuJoCo, running in the browser at 500 physics steps per simulated second.

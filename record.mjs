@@ -3,8 +3,8 @@ import {mkdir, rename, access} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 
-// A 20 s film of the live simulation. Every frame advances MuJoCo by exactly
-// 1/30 s in the page, so the film is deterministic and shows real physics:
+// A 20 s film of the live simulation. Each frame lands on the nearest
+// physics step to its end time, so the film is deterministic and shows real physics:
 // a shove, a carried tower forcing a re-plan, and a tower knocked over.
 //   PORT=8765 .venv/bin/python serve.py & node record.mjs [--stills]
 const URL=process.env.URL||'http://127.0.0.1:8765/';
@@ -80,6 +80,7 @@ try{
     app.pause();document.querySelector('#clear').click();
     app.sim.reset(app.planner.HOME,[[-.24,-.20],[.12,.4]]);
   });
+  const startTime=await page.evaluate(()=>app.sim.d.time);
   const encoder=stills?null:spawn('ffmpeg',['-loglevel','error','-y','-f','image2pipe','-framerate',String(FPS),
     '-vcodec','mjpeg','-i','-','-an','-pix_fmt','yuv420p','-c:v','libx264','-crf','16','-movflags','+faststart',OUT],
     {stdio:['pipe','inherit','inherit']});
@@ -88,12 +89,20 @@ try{
   for(let f=0;f<FPS*LENGTH;f++){
     const t=f/FPS;
     await script(t,page);
-    const tip=await page.evaluate(()=>{app.advance(1/30);return app.sim.pose().tip});
+    const tip=await page.evaluate(([frame,fps])=>{
+      const dt=app.sim.DT;
+      const step=i=>Math.round(i/(fps*dt));
+      app.advance((step(frame+1)-step(frame))*dt);
+      return app.sim.pose().tip;
+    },[f,FPS]);
     await page.evaluate(s=>app.shot(s),camera(t,tip));
     if(stills&&!marks.has(f))continue;
     const frame=await page.screenshot({type:'jpeg',quality:94,path:stills?`captures/still${f}.jpg`:undefined});
     if(encoder&&!encoder.stdin.write(frame))await once(encoder.stdin,'drain');
   }
+  const elapsed=await page.evaluate(()=>app.sim.d.time)-startTime;
+  console.log('Simulated seconds:',elapsed);
+  if(!Number.isFinite(elapsed)||Math.abs(elapsed-LENGTH)>1e-6)throw Error('Simulation clock drift');
   console.log(JSON.stringify(await page.evaluate(()=>({...app.inspect(),towers:app.sim.towers().map(t=>[...t.pos.map(v=>+v.toFixed(3)),+t.mat[8].toFixed(2)])}))));
   if(encoder){encoder.stdin.end();if((await done)[0])throw Error('Encoding failed')}
   if(errors.length)throw Error(errors.join('\n'));

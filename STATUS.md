@@ -228,3 +228,21 @@ orange dashes when the new route skips ink. With the loopback server running,
 `node test_studio.mjs` passed including the new message assertion after moving
 a tower onto a running stroke. The dashes are visible during the job only.
 Next check the simulation clock against the encoded movie.
+
+## Dec 15 · verified morning capture
+
+From the repo with `.venv/bin/python serve.py` on loopback, reran
+`.venv/bin/python -m pytest -q`, `node test_planner.mjs`, `node test_live.mjs`
+and `node test_studio.mjs`. All passed (48 tests, 225 checks, zero contact
+mismatches across two routes, Chrome desktop and phone). See MORNING.md.
+
+The first movie advanced 17 steps every frame, accumulating 400 ms of
+extra simulation. The recorder now rounds cumulative frame boundaries and
+checks elapsed MuJoCo time. `node record.mjs` finished with 20 simulated
+seconds, 1,318 ink points, two strokes, empty queue, no error and one fallen
+tower. `ffprobe -v error -show_streams captures/live.mp4` showed a single
+H.264 video stream, 1920×1080, 600 frames at 30 fps, 20.000 seconds.
+Inspected decoded frames 15, 84, 200, 325, 400, 475, 520 and 599 for the
+opening, elbow pull, broken eight, tower move, wrist sweep and fallen tower.
+The upright tower obscures part of the red line. Next priority is a clearer
+overhead view of skipped ink after the tower moves away. Captures remain local.

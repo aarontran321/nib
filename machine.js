@@ -1,20 +1,19 @@
 import * as T from '/three.js';
 
-// All shop dimensions below are in mm. The assembled rig exposes SI coordinates.
+// Shop dimensions are in mm; the assembled rig is scaled to SI metres.
+// Every surface stays inside the capsules the planner checks: turret 95 mm
+// from the yaw axis, upper link 50 mm and forearm 40 mm from their centre
+// lines, and the tool 25 mm from the vertical axis below the wrist.
 export function makeMachine(scene) {
-  const tau = 2 * Math.PI;
-  const finish = (color, roughness, metalness = 0) =>
-    new T.MeshStandardMaterial({color, roughness, metalness});
-  const porcelain = finish(0xf4efe3, .32, .06);
-  const ceramicEdge = finish(0xd0cbbf, .44, .09);
-  const graphite = finish(0x282a2b, .37, .31);
-  const rubber = finish(0x121518, .66);
-  const steel = finish(0xa5a69e, .3, .64);
-  const bright = finish(0xd9d9d3, .22, .64);
-  const gunmetal = finish(0x54585a, .28, .48);
-  const ember = finish(0xff540e, .34, .08);
-  const reservoir = finish(0x1940b1, .32);
-  const signal = finish(0x222629, .28);
+  const physical = o => new T.MeshPhysicalMaterial(o);
+  const shell = physical({color:0xf3f1ec, roughness:.36, clearcoat:.55, clearcoatRoughness:.24, specularIntensity:.7});
+  const graphite = physical({color:0x2c2e31, roughness:.5, metalness:.2, clearcoat:.3, clearcoatRoughness:.42});
+  const plinth = physical({color:0x232527, roughness:.62, metalness:.1});
+  const barrel = physical({color:0x303236, roughness:.34, metalness:.3, clearcoat:.6, clearcoatRoughness:.2});
+  const accent = physical({color:0xe2673a, roughness:.4, clearcoat:.4, clearcoatRoughness:.3});
+  const seam = physical({color:0x8e8a84, roughness:.5});
+  const signal = physical({color:0x9fa3a7, roughness:.3, metalness:.5});
+
   const parts = [];
   function pivot(parent, name, x = 0) {
     const p = new T.Group();
@@ -33,211 +32,231 @@ export function makeMachine(scene) {
   const holder = pivot(fore, 'Chuck', 360);
   const pen = pivot(holder, 'Stylus');
 
-  function add(p, geometry, material, x = 0, y = 0, z = 0, angle = 0) {
+  function add(p, geometry, material) {
     const mesh = new T.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    mesh.rotation.z = angle;
     p.add(mesh);
     return mesh;
   }
 
-  // Radius/height profiles give the turned edges real highlights at grazing angles.
-  function turned(p, x, y, profile, mat, sides = 64) {
-    const path = profile.map(([r,z]) => new T.Vector2(r,z));
-    const geometry = new T.LatheGeometry(path, sides);
-    geometry.rotateX(Math.PI/2);
-    add(p, geometry, mat, x, y);
-  }
-  function drum(p,x,y,r,lo,hi,mat,b = .5,n = 64) {
-    const d = Math.min(b, (hi-lo)*.46, r*.48);
-    turned(p,x,y,[[0,lo],[r-d,lo],[r-.29*d,lo+.29*d],[r,lo+d],
-      [r,hi-d],[r-.29*d,hi-.29*d],[r-d,hi],[0,hi]],mat,n);
-  }
-  function screw(p,x,y,z,r) {
-    drum(p,x,y,r*1.23,z-.35,z+.1,rubber,.08,16);
-    drum(p,x,y,r,z+.04,z+.47,steel,.18,16);
-    drum(p,x,y,r*.51,z+.46,z+.51,rubber,0,6);
-  }
-  function ring(p,x,r,z,count,size,offset=0) {
-    for(let i=0;i<count;i++){
-      const a=tau*i/count+offset;
-      screw(p,x+r*Math.cos(a),r*Math.sin(a),z,size);
+  // ---- Turned parts: rounded lathe profiles about Y (joint axes) or Z (tool).
+  function arc(points, cx, cy, r, a0, a1, n = 8) {
+    for (let i = 0; i <= n; i++) {
+      const a = a0 + (a1 - a0) * i / n;
+      points.push(new T.Vector2(Math.max(0, cx + r * Math.cos(a)), cy + r * Math.sin(a)));
     }
   }
-  function bar(p,x,y,z,w,d,h,mat,a=0) {
-    add(p,new T.BoxGeometry(w,d,h),mat,x,y,z,a);
+  function drumProfile(r, lo, hi, f) {
+    const q = [new T.Vector2(0, lo)];
+    arc(q, r - f, lo + f, f, -Math.PI / 2, 0);
+    arc(q, r - f, hi - f, f, 0, Math.PI / 2);
+    q.push(new T.Vector2(0, hi));
+    return q;
+  }
+  function lathe(p, points, mat, axis = 'z', sides = 72, z = 0) {
+    const g = new T.LatheGeometry(points, sides);
+    if (axis === 'z') g.rotateX(Math.PI / 2);
+    g.translate(0, 0, z);
+    return add(p, g, mat);
+  }
+  // A drum on the Y axis, centred on the pivot, |y| <= half.
+  const axle = (p, r, half, f, mat, x = 0) =>
+    lathe(p, drumProfile(r, -half, half, f), mat, 'y', 72).position.x = x;
+
+  // ---- Sculpted shells: signed distance fields meshed with surface nets.
+  const smin = (a, b, k) => {
+    const h = Math.max(k - Math.abs(a - b), 0) / k;
+    return Math.min(a, b) - h * h * k / 4;
+  };
+  const smax = (a, b, k) => -smin(-a, -b, k);
+  // Tapered stadium on +x: radius r1 at x=0, r2 at x=h.
+  function taper(x, z, r1, r2, h) {
+    z = Math.abs(z);
+    const b = (r1 - r2) / h, a = Math.sqrt(1 - b * b), k = -b * z + a * x;
+    if (k < 0) return Math.hypot(x, z) - r1;
+    if (k > a * h) return Math.hypot(x - h, z) - r2;
+    return a * z + b * x - r1;
+  }
+  // Extrude a 2D field along y to half-width w with a round edge of radius f.
+  function slab(d2, y, w, f) {
+    const u = d2 + f, v = Math.abs(y) - w + f;
+    return Math.min(Math.max(u, v), 0) + Math.hypot(Math.max(u, 0), Math.max(v, 0)) - f;
+  }
+  // Fork slot open towards +x, half-width g, rounded crotch at x = x0.
+  const slot = (x, y, x0, g) => (x < x0 ? Math.hypot(x - x0, y) : Math.abs(y)) - g;
+  // The next link only ever folds downwards, so a bridge closes the fork top
+  // up to xb and the joint reads as one shell from above.
+  const fork = (x, y, z, x0, g, xb, zb) => Math.max(slot(x, y, x0, g), -Math.max(zb - z, x - xb));
+  // Rounded rectangle centred at (cx, cy) with half sizes (w, h).
+  function box(px, py, cx, cy, w, h, r) {
+    const u = Math.abs(px - cx) - w + r, v = Math.abs(py - cy) - h + r;
+    return Math.min(Math.max(u, v), 0) + Math.hypot(Math.max(u, 0), Math.max(v, 0)) - r;
   }
 
-  // One continuous rounded casting. Each loop is an offset of two tangent
-  // semicircles, so the sidewall narrows smoothly towards the next bearing.
-  function shell(p,length,root,tip,loops,mat) {
-    const vertices=[], faces=[], segments=24, stride=2*(segments+1);
-    for(const [inset,z] of loops) {
-      for(let side=0;side<2;side++) {
-        const radius=(side?root:tip)-inset;
-        for(let i=0;i<=segments;i++) {
-          const a=Math.PI*(i/segments-.5+side);
-          vertices.push((side?0:length)+radius*Math.cos(a),radius*Math.sin(a),z);
-        }
+  function sculpt(p, field, lo, hi, step, mat) {
+    const n = [0, 1, 2].map(i => Math.ceil((hi[i] - lo[i]) / step) + 1);
+    const [nx, ny, nz] = n, at = (i, j, k) => i + nx * (j + ny * k);
+    const values = new Float32Array(nx * ny * nz);
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++)
+      values[at(i, j, k)] = field(lo[0] + i * step, lo[1] + j * step, lo[2] + k * step);
+    const cell = new Int32Array(nx * ny * nz).fill(-1), pos = [];
+    const corners = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
+    const edges = [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+    const v = new Float64Array(8);
+    for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      let mask = 0;
+      for (let c = 0; c < 8; c++) {
+        v[c] = values[at(i + corners[c][0], j + corners[c][1], k + corners[c][2])];
+        if (v[c] < 0) mask |= 1 << c;
       }
-    }
-    for(let k=1;k<loops.length;k++) {
-      for(let i=0;i<stride;i++) {
-        const a=(k-1)*stride+i, b=(k-1)*stride+(i+1)%stride;
-        faces.push(a,b,b+stride,a,b+stride,a+stride);
+      if (mask === 0 || mask === 255) continue;
+      let sx = 0, sy = 0, sz = 0, m = 0;
+      for (const [a, b] of edges) {
+        if ((v[a] < 0) === (v[b] < 0)) continue;
+        const t = v[a] / (v[a] - v[b]);
+        sx += corners[a][0] + t * (corners[b][0] - corners[a][0]);
+        sy += corners[a][1] + t * (corners[b][1] - corners[a][1]);
+        sz += corners[a][2] + t * (corners[b][2] - corners[a][2]);
+        m++;
       }
+      let x = lo[0] + (i + sx / m) * step, y = lo[1] + (j + sy / m) * step, z = lo[2] + (k + sz / m) * step;
+      // Project onto the exact surface so fillets stay crisp at coarse steps.
+      for (let it = 0; it < 2; it++) {
+        const e = step * .25, d = field(x, y, z);
+        const gx = field(x + e, y, z) - field(x - e, y, z);
+        const gy = field(x, y + e, z) - field(x, y - e, z);
+        const gz = field(x, y, z + e) - field(x, y, z - e);
+        const g2 = (gx * gx + gy * gy + gz * gz) / (4 * e * e);
+        if (g2 < 1e-6) break;
+        const s = d / g2 / (2 * e);
+        x -= s * gx; y -= s * gy; z -= s * gz;
+      }
+      cell[at(i, j, k)] = pos.length / 3;
+      pos.push(x, y, z);
     }
-    const end=(loops.length-1)*stride;
-    for(let i=1;i<stride-1;i++)faces.push(0,i+1,i,end,end+i,end+i+1);
-    const geometry=new T.BufferGeometry();
-    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
-    geometry.setIndex(faces);
-    geometry.computeVertexNormals();
-    add(p,geometry,mat);
-  }
-  // Machine both faces from the same side profile. Its local +Z points out
-  // along the axle, +X along the link. Bake each piece into its rigid parent.
-  function cheek(part, side, x, z, build, angle = 0) {
-    const face=new T.Group();
-    build(face);
-    face.rotation.x=-side*Math.PI/2;
-    face.rotateZ(-side*angle);
-    face.position.set(x,0,z);
-    face.updateMatrix();
-    for(const mesh of [...face.children]) {
-      mesh.applyMatrix4(face.matrix);
-      part.add(mesh);
+    const index = [];
+    const quad = (a, b, c, d, flip) => {
+      if (a < 0 || b < 0 || c < 0 || d < 0) return;
+      if (flip) index.push(a, c, b, a, d, c); else index.push(a, b, c, a, c, d);
+    };
+    for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+      const inside = values[at(i, j, k)] < 0;
+      if (inside !== (values[at(i + 1, j, k)] < 0))
+        quad(cell[at(i, j - 1, k - 1)], cell[at(i, j, k - 1)], cell[at(i, j, k)], cell[at(i, j - 1, k)], !inside);
+      if (inside !== (values[at(i, j + 1, k)] < 0))
+        quad(cell[at(i - 1, j, k - 1)], cell[at(i - 1, j, k)], cell[at(i, j, k)], cell[at(i, j, k - 1)], !inside);
+      if (inside !== (values[at(i, j, k + 1)] < 0))
+        quad(cell[at(i - 1, j - 1, k)], cell[at(i, j - 1, k)], cell[at(i, j, k)], cell[at(i - 1, j, k)], !inside);
     }
-  }
-  function casting(p,length,root,tip,lo,hi,mat) {
-    const d=Math.min(6, (hi-lo)*.42);
-    shell(p,length,root,tip,[[d,lo],[d*.3,lo+d*.3],[0,lo+d],[0,hi-d],
-      [d*.12,hi-d*.5],[d*.4,hi-d*.16],[d,hi],[d+2,hi]],mat);
+    const normals = new Float32Array(pos.length), e = step * .3;
+    for (let q = 0; q < pos.length; q += 3) {
+      const [x, y, z] = [pos[q], pos[q + 1], pos[q + 2]];
+      const gx = field(x + e, y, z) - field(x - e, y, z);
+      const gy = field(x, y + e, z) - field(x, y - e, z);
+      const gz = field(x, y, z + e) - field(x, y, z - e);
+      const l = Math.hypot(gx, gy, gz) || 1;
+      normals[q] = gx / l; normals[q + 1] = gy / l; normals[q + 2] = gz / l;
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new T.BufferAttribute(normals, 3));
+    g.setIndex(index);
+    return add(p, g, mat);
   }
 
-  // The yaw turntable sits on a weighted flange, isolated from the worktop.
-  drum(base,0,0,87,0,5,rubber,2);
-  drum(base,0,0,90,4,16,graphite,3);
-  ring(base,0,80,16,8,3.2,Math.PI/8);
-  turned(base,0,0,[[0,15],[71,15],[71,20],[69,23],[67,27],[67,31],[0,31]],ceramicEdge);
-  drum(base,0,0,66,30,34,steel,1);
-  drum(base,0,0,64,34,40,rubber,.8);
-  drum(turret,0,0,64.5,36.2,38.5,ember,.5);
-  drum(turret,0,0,69,40,63,porcelain,5);
-  drum(turret,0,0,61,62,66,graphite,2);
-  bar(turret,0,-69,50,3,1,9,graphite);
+  // ---- Base: a dark weighted plinth; the turret floats on a thin bearing gap.
+  lathe(base, drumProfile(86, 0, 10, 3.5), plinth);
+  lathe(base, drumProfile(70, 9, 13.2, .6), graphite);
 
-  function drive(p,x,z,r) {
-    drum(p,x,0,r,z-.6,z+2.2,rubber,.8);
-    drum(p,x,0,r*.95,z+2,z+4,bright,.9);
-    drum(p,x,0,r*.88,z+3,z+9,graphite,2);
-    ring(p,x,r*.70,z+9,6,r*.045,Math.PI/6);
-    drum(p,x,0,r*.57,z+8.9,z+9.8,gunmetal,.4);
-    drum(p,x,0,r*.52,z+9.7,z+10.5,rubber,.4);
-    drum(p,x,0,r*.455,z+10.4,z+12.5,graphite,1);
-    bar(p,x+r*.30,0,z+12.55,r*.19,1.8,.25,porcelain);
-    // The index on the moving cap is keyed to the shaft, not the light.
-    bar(p,x+r*.765,0,z+9.05,r*.115,2.5,.3,ember);
+  // ---- Turret: a flared column that rises into a two-tine shoulder cradle.
+  const GAP = 35.5;
+  sculpt(turret, (x, y, z) => {
+    const rho = Math.hypot(x, y);
+    const col = smin(box(rho, z, 0, 77, 58, 64, 12), box(rho, z, 0, 18, 76, 5, 4.5), 30);
+    const tine = slab(taper(z - 96, x, 23, 43, 94), Math.abs(y) - 43, 7.5, 5.5);
+    let d = smin(col, tine, 7);
+    // Swing clearance for the upper link between the tines.
+    const swing = Math.max(Math.abs(y) - GAP,
+      Math.min(Math.hypot(x, z - 190) - 42, 152 - .42 * Math.max(x, 0) - z));
+    d = smax(d, -swing, 4);
+    return Math.max(d, 13.4 - z);
+  }, [-80, -80, 12.5], [80, 80, 236], 2, shell);
+  for (const s of [-1, 1]) {
+    const ring = lathe(turret, [new T.Vector2(23.4, 0), new T.Vector2(23.4, .35), new T.Vector2(23, .7),
+      new T.Vector2(22.2, .7), new T.Vector2(21.8, .35), new T.Vector2(21.8, 0)], seam, 'y', 72);
+    ring.position.set(0, s * 50.3, 190);
+    ring.rotation.x = s > 0 ? 0 : Math.PI;
   }
-  // A split yoke supports each pitch axis. The next arm occupies the
-  // open space between its cheeks, including at folded elbow angles.
-  for(const side of [-1,1]) {
-    cheek(turret,side,0,84,p=>{
-      casting(p,106,39,53,40,62,porcelain);
-      for(let i=0;i<5;i++)
-        bar(p,12+i*6,0,62.1,2.3,31-i*2,.35,graphite);
-      drum(p,106,0,39,35,41,gunmetal,1);
-      drum(p,106,0,43,62,65,rubber,1);
-    },Math.PI/2);
-    cheek(upper,side,0,0,p=>{
-      drive(p,0,65,41);
-      casting(p,400,44,37,24,37,porcelain);
-      drum(p,400,0,31,20,25,steel,1);
-      // Counterweight is behind the shoulder axle and moves with the link.
-      bar(p,-50,0,13,74,30,26,gunmetal);
-      drum(p,-84,0,30,0,31,graphite,3);
-      drum(p,-84,0,24,30,33,gunmetal,1);
-      drum(p,-84,0,20,33,34,rubber,.4);
-      screw(p,-84,0,34,4);
-      for(let i=0;i<3;i++)bar(p,67+i*7,0,37.12,3,17,.45,ember,-.42);
-      for(let i=0;i<7;i++)bar(p,300+i*6,0,37.1,2,23-i*1.5,.34,graphite,-.18);
-      for(const x of [111,273])for(const y of [-19,19])screw(p,x,y,37,1.9);
-    });
-    cheek(fore,side,0,0,p=>{
-      drive(p,0,37,32.5);
-      casting(p,360,32,20,13,22,porcelain);
-      drum(p,360,0,17,11.5,14,steel,.5);
-      for(const x of [56,276])for(const y of [-12,12])screw(p,x,y,22,1.45);
-      for(let i=0;i<4;i++)bar(p,89+i*5,0,22.1,1.8,16,.34,gunmetal,-.23);
-    });
-    cheek(holder,side,0,0,p=>{
-      drum(p,0,0,17,22,24,rubber,.6);
-      drum(p,0,0,15.5,24,27,steel,.8);
-      drum(p,0,0,12.5,27,29,graphite,1);
-      bar(p,0,6,29.1,1.6,6,.3,ember);
-      for(const x of [-7,7])screw(p,x,0,29,1.6);
-    });
+
+  // ---- Upper link: one tapered shell; it forks around the elbow drive.
+  axle(upper, 37, 33.5, 4, graphite);
+  sculpt(upper, (x, y, z) => {
+    const d = slab(taper(x, z, 34, 30, 400), y, 32, 11);
+    return smax(d, -fork(x, y, z, 322, 20.5, 371, 15), 3);
+  }, [-38, -34, -38], [434, 34, 38], 2, shell);
+
+  // ---- Forearm: slimmer shell, same language, forked around the wrist.
+  axle(fore, 28, 19.5, 3.5, graphite);
+  sculpt(fore, (x, y, z) => {
+    const d = slab(taper(x, z, 26, 21, 360), y, 18, 8);
+    // The wrist is closed on top: only the drive's own circle and the space
+    // the hanging tool can sweep are open.
+    const open = Math.max(slot(x, y, 334, 10.5), Math.min(z - 11, Math.hypot(x - 360, z) - 16.5));
+    return smax(d, -open, 2.4);
+  }, [-30, -20, -30], [383, 20, 30], 1.6, shell);
+
+  // ---- Wrist and tool: a slim neck holds a sliding graphite stylus.
+  axle(holder, 15, 10, 2.5, graphite);
+  lathe(holder, [new T.Vector2(0, -1), new T.Vector2(9.6, -1), new T.Vector2(9.6, -34),
+    new T.Vector2(9.2, -38.5), new T.Vector2(0, -38.5)].reverse(), shell, 'z', 64);
+  lathe(holder, drumProfile(9.3, -40.5, -38.5, .4), accent, 'z', 64);
+  // Stylus, tip at local z=0.
+  const nib = [new T.Vector2(0, 0)];
+  arc(nib, 0, 1.4, 1.4, -Math.PI / 2, 0, 6);
+  nib.push(new T.Vector2(1.4, 4.5), new T.Vector2(0, 4.5));
+  lathe(pen, nib, graphite, 'z', 24);
+  const cone = [new T.Vector2(0, 3.5), new T.Vector2(1.9, 3.5)];
+  for (let i = 1; i <= 12; i++) {
+    const t = i / 12;
+    cone.push(new T.Vector2(1.9 + 4.6 * Math.sin(t * Math.PI / 2) ** 1.4, 3.5 + 19 * t));
   }
-  cheek(upper,-1,0,0,p=>{
-    casting(p,314,42,31,-24.5,24.5,ceramicEdge);
-    drum(p,0,0,36,-39,39,graphite,1);
-  });
-  cheek(fore,-1,0,0,p=>{
-    casting(p,282,30,19,-13.5,13.5,ceramicEdge);
-    drum(p,0,0,27,-22,22,graphite,1);
-  });
+  cone.push(new T.Vector2(0, 22.5));
+  lathe(pen, cone, shell, 'z', 48);
+  lathe(pen, drumProfile(6.55, 22.5, 24.3, .3), signal, 'z', 48);
+  lathe(pen, drumProfile(6.5, 24.3, 100, .6), barrel, 'z', 48);
 
-  // The tool plate counter-rotates at the wrist. The orange sleeve is
-  // fixed, and the nib, reservoir and top plunger move as one cartridge.
-  drum(holder,0,0,12.5,-62,17,graphite,2);
-  drum(holder,0,0,14,-54,-29,ember,1.6);
-  drum(holder,0,0,14.5,-32,-27,gunmetal,.5);
-  drum(holder,0,0,14,-61,-55,steel,.7);
-  drum(holder,0,0,11.5,-69,-62,rubber,.7);
-  drum(holder,0,0,10,16,20,steel,.6);
-  drum(pen,0,0,1.8,0,4,reservoir,.7,24);
-  turned(pen,0,0,[[1.8,3],[3,4],[6.4,15],[6.4,21],[0,21]],bright,32);
-  drum(pen,0,0,7,18,34,graphite,.9,32);
-  for(let z=21;z<32;z+=3)drum(pen,0,0,7.4,z,z+1.2,gunmetal,.3,32);
-  drum(pen,0,0,7.8,32,159,steel,.7,32);
-  drum(pen,0,0,8.2,151,158,ember,.5,40);
-  drum(pen,0,0,10,158,167,graphite,1.5,48);
-  drum(pen,0,0,8,166.9,168,steel,.45,40);
-  drum(pen,0,0,6.3,168,169.5,signal,.65,40);
-
-  // Batch rigid details by finish. Bolts, rims and slots never animate
-  // independently, so they should not each cost a shadow pass draw call.
-  for(const part of parts) {
-    const batches=new Map();
-    for(const m of [...part.children]) {
-      if(!m.isMesh)continue;
+  // Batch each rigid part by finish to keep draw calls and shadow passes low.
+  for (const part of parts) {
+    const batches = new Map();
+    for (const m of [...part.children]) {
+      if (!m.isMesh) continue;
       m.updateMatrix();
-      const geo=m.geometry.applyMatrix4(m.matrix);
-      const batch=batches.get(m.material) || {positions:[],normals:[],indices:[]};
-      const offset=batch.positions.length/3;
-      batch.positions.push(...geo.attributes.position.array);
-      batch.normals.push(...geo.attributes.normal.array);
-      for(const i of geo.index.array)batch.indices.push(i+offset);
-      batches.set(m.material,batch);
+      const geo = m.geometry.applyMatrix4(m.matrix);
+      const batch = batches.get(m.material) || {positions: [], normals: [], indices: []};
+      const offset = batch.positions.length / 3;
+      for (const x of geo.attributes.position.array) batch.positions.push(x);
+      for (const x of geo.attributes.normal.array) batch.normals.push(x);
+      for (const i of geo.index.array) batch.indices.push(i + offset);
+      batches.set(m.material, batch);
       part.remove(m);
       geo.dispose();
     }
-    for(const [mat,batch] of batches) {
-      const g=new T.BufferGeometry();
-      g.setAttribute('position',new T.Float32BufferAttribute(batch.positions,3));
-      g.setAttribute('normal',new T.Float32BufferAttribute(batch.normals,3));
+    for (const [mat, batch] of batches) {
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(batch.positions, 3));
+      g.setAttribute('normal', new T.Float32BufferAttribute(batch.normals, 3));
       g.setIndex(batch.indices);
-      const mesh=add(part,g,mat);
-      mesh.castShadow=mesh.receiveShadow=true;
+      const mesh = add(part, g, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
     }
   }
-  return function pose(yaw,shoulder,elbow,gap=.012,contact=false,level=-shoulder-elbow) {
-    turret.rotation.z=yaw;
-    upper.rotation.y=-shoulder;
-    fore.rotation.y=-elbow;
-    holder.rotation.y=-level;
-    pen.position.z=gap*1000-130;
-    signal.color.setHex(contact ? 0x2049cf : 0x202327);
-    signal.emissive.setHex(contact ? 0x092778 : 0x000000);
+  return function pose(yaw, shoulder, elbow, gap = .012, contact = false, level = -shoulder - elbow) {
+    turret.rotation.z = yaw;
+    upper.rotation.y = -shoulder;
+    fore.rotation.y = -elbow;
+    holder.rotation.y = -level;
+    pen.position.z = gap * 1000 - 130;
+    signal.color.setHex(contact ? 0x3b6dff : 0x9fa3a7);
+    signal.emissive.setHex(contact ? 0x1d4dff : 0x000000);
+    signal.emissiveIntensity = contact ? 1.6 : 0;
   };
 }

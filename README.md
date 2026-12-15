@@ -12,3 +12,7 @@ The first experiment uses a two-link horizontal robot. A drawing is a request, t
 4. Compare the same stroke with and without a block. Export a reproducible demo.
 
 This is motion planning and feedback control. No learned policy or physical hardware is involved.
+
+## Run the motor test
+
+With Python 3.13, run `python3 -m venv .venv`, then `.venv/bin/pip install -r requirements.txt` and `.venv/bin/python -m pytest -q`. The test sends two joint targets and checks the measured tip after two simulated seconds against the analytical endpoint (1 mm tolerance per axis).

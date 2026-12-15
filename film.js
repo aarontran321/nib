@@ -6,7 +6,7 @@ export function film(t){
   let shot;
   if(t<2.52){
     const u=ease(0,2.52);
-    shot={az:mix(-.76,-.32,u),tilt:mix(1.29,.99,u),span:mix(2.48,.96,u),center:[mix(.04,.21,u),.008,mix(.02,.235,u)]};
+    shot={az:mix(-.76,-.32,u),tilt:mix(1.29,.99,u),span:mix(1.55,.96,u),center:[mix(.04,.21,u),.008,mix(.02,.235,u)]};
   }else if(t<3.26){
     shot={az:-1.14+.22*(t-2.5),tilt:1.32,span:.135,center:[.462,-.069,.043],fov:19};
   }else if(t<4.53){

@@ -147,3 +147,37 @@ overlapped at distance. Increasing depth precision and separating those
 surfaces fixed it in the opening frame. Kept PCF shadow filtering after
 checking the installed Three.js shader, which scales the PCF offsets by the
 shadow radius. The observed artifacts were in the project scene.
+
+## Free drawing sheet, sculpted arm and seamless studio (Claude pass)
+
+Picked up the uncommitted filter fix from the interrupted run, verified it
+(44 tests) and pushed it. The page is now a sheet you keep drawing on:
+strokes queue while the arm works, ink accumulates in four colours, undo and
+clear sit in a small dock. Each stroke is simulated from the joint pose where
+the previous run physically stopped, after a 0.3 s settle hold, so playback
+never jumps home between strokes. The server validates the start pose
+against joint limits and tower clearance. Undoing a stroke mid-motion hides
+its ink but lets the arm finish, so the next start is always a resting pose.
+
+Out-of-reach samples are now handled like obstructed ink: the arm draws the
+reachable parts, lifts over the rest and reports it. A stroke with no
+reachable sample is still rejected. Crossing the yaw seam splits the run.
+
+Two Claude Opus agents redesigned the arm (machine.js) and environment
+(studio.js) in parallel. The arm is meshed from signed distance fields;
+every vertex was checked against the planner radii (turret 86/95 mm, upper
+48.3/50, forearm 32.8/40, tool 17.1/25). Integration found the elbow
+reaches 152 degrees at the inner reach, which clipped the forearm into the
+upper link. The slot now covers the 159 degree MuJoCo limit; verified with a
+rendered 150.7 degree fold. Portrait screens got their own default angle.
+
+`.venv/bin/python -m pytest -q`: 48 passed. `node test_studio.mjs` (server
+up, `URL=` to override): queueing, chaining, undo, clear, tower drag, base
+refusal, orbit, mobile endpoint error below 4 mm, film restore, forgiving
+out-of-reach and a fully unreachable stroke. Clear figure eight 7.54 s, D
+preset 13.07 s with two lifts, median contact load 1.07 N; planning 40-63 ms,
+simulation 142-222 ms. ffprobe: captures/film.mp4 is 480 H.264 frames,
+1920 x 1080, 16 s, silent.
+
+Next priority: a speed control for long queues and a benchmark of freehand
+doodles (completion, skipped length, clearance) across random tower layouts.

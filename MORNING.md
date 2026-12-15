@@ -1,41 +1,49 @@
-# Nib · morning handoff
+# Morning handoff
 
-Start with `captures/nib-spatial.mp4`. This is the new freestanding arm.
-The older captures in this folder show previous planar experiments.
-The 16-second film follows one measured run with a separately directed
-camera. It stays local.
+Watch `captures/film.mp4` (16 s, 1080p, silent). `captures/hero.png` shows
+a three-colour doodle drawn by the simulated arm, including one honest
+failure: the green loop ran past the reach and the arm skipped that part
+(orange dashes) instead of faking it.
 
 ## Try it
 
-From `/Users/aarontran/trace-arm`, run `.venv/bin/python serve.py` and open
-http://127.0.0.1:8765/. A fresh checkout needs the Python and npm setup in
-README.md. The controls live behind the small button at bottom right.
+```sh
+cd /Users/aarontran/trace-arm && git pull --ff-only
+.venv/bin/python serve.py          # PORT=8770 to use another port
+```
 
-1. Draw on the table to the right of the base. Drag the front orange tower
-   over your stroke. The arm lifts over blocked sections. Orange dashes
-   identify the missing ink. The other tower moves independently.
-2. Press D for the two-lift example. Orbit with a right drag to see the
-   shoulder pitch, elbow and self-leveling wrist. T looks down on the paper.
-3. Move a tower onto the base to see a refused motion. Z undoes and R resets.
-   Press F to watch the film. Escape returns to your drawing.
+Open http://127.0.0.1:8765/ and just draw. Nothing on screen but the arm,
+two orange towers and a small dock.
 
-## Evidence
+1. Draw several strokes quickly. They queue; the arm works through them and
+   the ink stays on the paper. 1–4 pick a colour, Z undoes, Delete clears.
+2. Drag an orange tower onto your latest line. The arm re-plans that stroke,
+   lifts over the tower and marks the missing ink.
+3. Right drag (or two fingers) to orbit, scroll or pinch to zoom, T for the
+   top view. The sliders button holds examples, the film and playback.
+4. Failure case: drag a tower onto the base, or draw right next to the base.
+   Both are refused with a reason, and nothing moves.
 
-Run `.venv/bin/python -m pytest -q` and, with the server up, `node test_studio.mjs`.
-The D run lasted 12.766 simulated seconds. The closest measured collision
-shape stayed 24.36 mm from a tower across 500 Hz checks. Median drawing load
-was 1.07 N. Among exported ink samples, 95% landed within 0.64 mm of the
-nearest requested segment. That metric excludes skipped sections.
+## What changed overnight
 
-The model uses simplified collision and friction parameters. It is not
-calibrated against a hardware prototype. The planner uses one elbow branch
-and a raised transfer, so it may miss feasible routes. Each gesture replaces
-the previous stroke. No uploads, deployment or external posts were made.
+- Free drawing sheet with chained physics: each stroke starts from where the
+  arm physically stopped. No teleporting between strokes.
+- Strokes that leave the reach are drawn where possible instead of rejected.
+- New sculpted arm and seamless studio, designed by two Claude agents in
+  parallel and checked against the planner's collision radii.
+- 48 Python tests and a browser regression pass. Details in STATUS.md.
+
+## Limits
+
+Uncalibrated simulation parameters. One elbow branch and a raised overhead
+transfer, so some feasible routes are missed. Playback is real time, so a
+long queue takes a while. Moving a tower only re-plans the newest stroke;
+earlier ink is already on the paper.
 
 ## Three draft posts
 
-1. Sketch a line, then drag a tower into its path. My simulated drawing arm has to decide where to lift, how to clear the tower and where it can start drawing again.
+1. Draw anything on the table and a simulated arm draws it after you, stroke by stroke. Each stroke starts from the exact pose where the physics left the last one. No resets, no teleporting.
 
-2. The two orange towers are 27 cm tall. I checked the simulated arm at 500 Hz during the two-lift demo. The closest gap between a tower and the robot’s collision geometry was about 24 mm.
+2. Drag an orange tower onto your line and the arm re-plans: it lifts the pen, clears the 27 cm tower and resumes. Missing ink is marked, not hidden.
 
-3. I found a stroke the pen could reach but the shoulder couldn’t lift away from. Moving the raised waypoint farther from the base fixed it. Now that exact stroke is a regression test.
+3. A design pass made the elbow look better and broke physics honesty: a 152° fold clipped through the shell. The fix was in the model, not the reach. The robot you see now matches the one being checked for collisions.
